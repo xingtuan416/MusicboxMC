@@ -39,10 +39,12 @@ async function savePack() {
  */
 function showPackNudge(options = {}) {
   const { onMute, onSave } = options;
+  if (document.querySelector('[data-pack-nudge]')) return;
   const backdrop = document.createElement('div');
   // `open` is what the stylesheet uses to display the backdrop; without it the nudge is
   // in the DOM and invisible.
   backdrop.className = 'modal-backdrop open';
+  backdrop.dataset.packNudge = 'true';
   backdrop.setAttribute('role', 'dialog');
   backdrop.setAttribute('aria-modal', 'true');
   backdrop.setAttribute('aria-label', '配套资源包');
@@ -86,13 +88,37 @@ function showPackNudge(options = {}) {
   save.className = 'btn-obsidian';
   save.textContent = '保存资源包';
 
+  const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const shell = document.querySelector('.electron-window');
+  const syncShellInert = () => {
+    if (shell) shell.inert = Boolean(document.querySelector('.modal-backdrop.open'));
+  };
+
   const close = () => {
-    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('keydown', onKey, true);
     backdrop.remove();
+    syncShellInert();
+    if (opener && opener.isConnected) opener.focus();
     if (muteBox.checked && onMute) onMute();
   };
   function onKey(event) {
-    if (event.key === 'Escape') close();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      close();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusables = [muteBox, later, save];
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 
   later.addEventListener('click', close);
@@ -103,12 +129,13 @@ function showPackNudge(options = {}) {
   backdrop.addEventListener('click', (event) => {
     if (event.target === backdrop) close();
   });
-  document.addEventListener('keydown', onKey);
+  document.addEventListener('keydown', onKey, true);
 
   actions.append(later, save);
   dialog.append(heading, body, muteRow, actions);
   backdrop.append(dialog);
   document.body.append(backdrop);
+  syncShellInert();
   save.focus();
 }
 

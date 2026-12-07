@@ -95,7 +95,11 @@ interface Lane {
  */
 function lanesOf(at: Map<string, BlockPlacement>, regions: RegionSummary[]): Lane[] {
   const circuit = [...at.values()].filter(
-    (placement) => placement.pos.y === 1 && CIRCUIT.has(placement.block),
+    (placement) =>
+      placement.pos.y === 1 &&
+      (CIRCUIT.has(placement.block) ||
+        (placement.block === 'minecraft:smooth_stone' &&
+          at.get(cell(placement.pos.x, 2, placement.pos.z))?.block === DUST)),
   );
   const lanes: Lane[] = [];
   for (const region of regions) {
@@ -161,7 +165,7 @@ function connectsTo(neighbour: BlockPlacement | undefined, direction: string): b
 function expectedSides(at: Map<string, BlockPlacement>, placement: BlockPlacement): Record<string, string> {
   const sides: Record<string, string> = {};
   for (const [direction, vector] of Object.entries(VECTORS)) {
-    const neighbour = at.get(cell(placement.pos.x + vector.dx, 1, placement.pos.z + vector.dz));
+    const neighbour = at.get(cell(placement.pos.x + vector.dx, placement.pos.y, placement.pos.z + vector.dz));
     sides[direction] = connectsTo(neighbour, direction) ? 'side' : 'none';
   }
   // Vanilla completes an axis whose two directions both came out empty, so dust never loads as a dot.
@@ -199,6 +203,54 @@ describe('the .litematic on disk is the circuit these tests simulate', () => {
   afterAll(() => {
     rmSync(directory, { recursive: true, force: true });
   });
+
+  it.each([
+    ['conveyor', false, 4, 5, 3],
+    ['conveyor', true, 4, 5, 3],
+    ['lateral', false, 12, 0, 6],
+    ['lateral', true, 12, 0, 6],
+  ] as const)(
+    'exports the four chords in %s mode (forced=%s)',
+    (redstoneLayout, forced, repeaters, dust, width) => {
+      const path = join(directory, 'four-chords.mid');
+      const counts = [3, 2, 4, 6];
+      writeSong(path, [
+        {
+          program: 0,
+          notes: counts.flatMap((count, group) =>
+            Array.from({ length: count }, (_, i) => ({ midi: 60 + i, tick: (group + 1) * 192 })),
+          ),
+        },
+      ]);
+      const options: GenerateOptions = {
+        redstoneLayout,
+        forceMergeSameInstrument: forced,
+        annotateLanes: false,
+      };
+      const { result, buffer } = generate(path, options);
+      expect(result.success).toBe(true);
+      const blocks = [...readBack(buffer!).values()];
+      const relays = blocks.filter((b) => b.block === REPEATER);
+      expect(relays).toHaveLength(repeaters);
+      expect(relays.every((b) => b.props?.delay === '2')).toBe(true);
+      expect(blocks.filter((b) => b.pos.y === 2 && b.block === DUST)).toHaveLength(dust);
+      expect(result.preview.size.z).toBe(width);
+      expect(measureLayout(path, options).size).toEqual(result.preview.size);
+      const sim = RedstoneSim.fromPlacements(blocks);
+      expect(result.startInputs).toHaveLength(1);
+      sim.set(result.startInputs![0]!, { kind: 'source', power: 15 });
+      sim.settle();
+      sim.run(20);
+      sim.set(result.startInputs![0]!, { kind: 'air' });
+      sim.settle();
+      sim.run(20);
+      sim.set(result.startInputs![0]!, { kind: 'source', power: 15 });
+      sim.settle();
+      sim.run(20);
+      const ticks = counts.flatMap((count, i) => Array<number>(count).fill((i + 1) * 4));
+      expect(sim.noteTriggers.map((n) => n.tick)).toEqual([...ticks, ...ticks.map((tick) => tick + 40)]);
+    },
+  );
 
   it('finds one gap-free main line per generated lane', () => {
     expect(lanes).toHaveLength(result.stats.outputTrackCount);
@@ -285,5 +337,52 @@ describe('the .litematic on disk is the circuit these tests simulate', () => {
     expect(doubled.slice(0, 5)).toEqual([]);
     expect(silent.map((placement) => `${placement.pos.x},${placement.pos.z}`).slice(0, 5)).toEqual([]);
     expect(fired.size).toBe(notes.length);
+  });
+
+  it('keeps each exported power input isolated except for its borrowing lanes', () => {
+    const inputs = result.startInputs!;
+    const rides = result.laneRide!.lanes;
+    expect(inputs.length).toBeGreaterThan(1);
+    expect(rides.length).toBeGreaterThan(0);
+
+    const blocks = [...at.values()];
+    const elevatedDust = blocks.filter((block) => block.block === DUST && block.pos.y === 2);
+    expect(elevatedDust.length).toBeGreaterThan(0);
+    for (const {
+      pos: { x, y, z },
+    } of elevatedDust) {
+      for (const { dx, dz } of Object.values(VECTORS)) {
+        if (at.has(cell(x + dx, y, z + dz))) continue;
+        expect(at.get(cell(x + dx, y - 1, z + dz))?.block).not.toBe(DUST);
+      }
+    }
+
+    const play = (active: typeof inputs) => {
+      const sim = RedstoneSim.fromPlacements(blocks);
+      for (const input of active) sim.set(input, { kind: 'source', power: 15 });
+      sim.settle();
+      sim.run(result.stats.tickCount + 4);
+      return sim.noteTriggers;
+    };
+    const fullPlayback = play(inputs);
+    expect(fullPlayback).toHaveLength(result.stats.noteBlockCount);
+
+    for (const input of inputs) {
+      const fedRows = new Set([input.z]);
+      // Rides are listed in layout order, with each host emitted before its guests.
+      for (const ride of rides) if (fedRows.has(ride.hostZ)) fedRows.add(ride.z);
+      const fedRegions = result.regions.filter((region) =>
+        lanes.some((lane) => lane.name === region.name && fedRows.has(lane.z)),
+      );
+      const expected = fullPlayback.filter(({ pos: { x, z } }) =>
+        fedRegions.some(
+          ({ position, size }) =>
+            x >= position.x && x < position.x + size.x && z >= position.z && z < position.z + size.z,
+        ),
+      );
+      expect(expected.length).toBeGreaterThan(0);
+      expect(expected.length).toBeLessThan(fullPlayback.length);
+      expect(play([input])).toEqual(expected);
+    }
   });
 });

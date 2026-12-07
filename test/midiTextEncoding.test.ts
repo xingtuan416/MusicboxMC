@@ -9,6 +9,10 @@ import { decodeMidiText } from '../src/core/midi/textEncoding';
 const asLatin1 = (bytes: number[]): string => String.fromCharCode(...bytes);
 
 describe('MIDI text decoding', () => {
+  it('preserves Latin-1 names and strips MIDI text terminators before recovering GBK', () => {
+    expect(['Flöte', 'Mélodie'].map(decodeMidiText)).toEqual(['Flöte', 'Mélodie']);
+    expect(decodeMidiText(asLatin1([0xd6, 0xf7, 0xd0, 0xfd, 0xc2, 0xc9, 0]))).toBe('主旋律');
+  });
   it('recovers a GBK name read as Latin-1', () => {
     // The GBK bytes D6 F7 D0 FD C2 C9 are the name this test expects back.
     expect(decodeMidiText(asLatin1([0xd6, 0xf7, 0xd0, 0xfd, 0xc2, 0xc9]))).toBe('主旋律');

@@ -1,3 +1,4 @@
+import { DEFAULT_COMMAND_CHAIN_BUDGET } from '../core/command';
 import type { BlockOverrides, BlockTable } from '../core/palette/blockTable';
 import type { PitchRegion } from '../core/palette/pitchMap';
 import type { GenerateOptions } from './types';
@@ -5,6 +6,7 @@ import type { GenerateOptions } from './types';
 const BLOCK_SLOTS: ReadonlyArray<keyof BlockTable> = ['wireSupport', 'noteBase', 'floor'];
 const PITCH_REGIONS: ReadonlySet<string> = new Set(['A', 'B', 'C', 'D', 'E']);
 const BLOCK_ID = /^[a-z0-9_.-]+:[a-z0-9_./-]+$/;
+const MAX_BLOCK_ID_LENGTH = 128;
 const MAX_TRACK_KEYS = 4096;
 const MAX_PRESETS = 32;
 const MAX_AUTHOR_LENGTH = 100;
@@ -23,6 +25,9 @@ export function sanitizeGenerateOptions(raw: unknown): GenerateOptions {
   if (input.instrumentMode === 'native' || input.instrumentMode === 'extended') {
     options.instrumentMode = input.instrumentMode;
   }
+  if (input.redstoneLayout === 'lateral' || input.redstoneLayout === 'conveyor') {
+    options.redstoneLayout = input.redstoneLayout;
+  }
   if (typeof input.extendedRange === 'boolean') options.extendedRange = input.extendedRange;
   if (
     input.outOfRange === 'warn' ||
@@ -37,7 +42,7 @@ export function sanitizeGenerateOptions(raw: unknown): GenerateOptions {
       ...new Set(
         input.excludeTracks.filter((value): value is number => Number.isSafeInteger(value) && value >= 0),
       ),
-    ];
+    ].sort((a, b) => a - b);
   }
   if (isRecord(input.transpose)) {
     const transpose: Record<number, number> = {};
@@ -45,7 +50,14 @@ export function sanitizeGenerateOptions(raw: unknown): GenerateOptions {
     for (const [key, value] of Object.entries(input.transpose)) {
       if (count >= MAX_TRACK_KEYS) break;
       const track = Number(key);
-      if (Number.isSafeInteger(track) && track >= 0 && typeof value === 'number' && Number.isFinite(value)) {
+      if (
+        String(track) === key &&
+        Number.isSafeInteger(track) &&
+        track >= 0 &&
+        typeof value === 'number' &&
+        Number.isSafeInteger(value) &&
+        Math.abs(value) <= 8
+      ) {
         transpose[track] = value;
         count += 1;
       }
@@ -68,14 +80,17 @@ export function sanitizeGenerateOptions(raw: unknown): GenerateOptions {
     Number.isSafeInteger(input.commandChainBudget) &&
     input.commandChainBudget > 0
   ) {
-    options.commandChainBudget = input.commandChainBudget;
+    options.commandChainBudget = Math.min(input.commandChainBudget, DEFAULT_COMMAND_CHAIN_BUDGET);
   }
   if (Array.isArray(input.speedPresets)) {
     options.speedPresets = input.speedPresets
       .filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0)
       .slice(0, MAX_PRESETS);
   }
-  if (typeof input.author === 'string') options.author = input.author.trim().slice(0, MAX_AUTHOR_LENGTH);
+  if (typeof input.author === 'string') {
+    const author = input.author.trim();
+    if (author) options.author = author.slice(0, MAX_AUTHOR_LENGTH);
+  }
   if (typeof input.mergeSameInstrument === 'boolean') options.mergeSameInstrument = input.mergeSameInstrument;
   if (typeof input.forceMergeSameInstrument === 'boolean') {
     options.forceMergeSameInstrument = input.forceMergeSameInstrument;
@@ -112,7 +127,9 @@ function sanitizeBlockTable(raw: unknown): Partial<BlockTable> | null {
   const table: Partial<BlockTable> = {};
   for (const slot of BLOCK_SLOTS) {
     const value = raw[slot];
-    if (typeof value === 'string' && BLOCK_ID.test(value)) table[slot] = value;
+    if (typeof value === 'string' && value.length <= MAX_BLOCK_ID_LENGTH && BLOCK_ID.test(value)) {
+      table[slot] = value;
+    }
   }
   return Object.keys(table).length > 0 ? table : null;
 }
@@ -127,7 +144,7 @@ function sanitizeBlocks(raw: unknown): BlockOverrides | null {
     for (const [key, value] of Object.entries(raw.tracks)) {
       if (count >= MAX_TRACK_KEYS) break;
       const track = Number(key);
-      if (!Number.isSafeInteger(track) || track < 0) continue;
+      if (String(track) !== key || !Number.isSafeInteger(track) || track < 0) continue;
       const table = sanitizeBlockTable(value);
       if (table) {
         tracks[track] = table;

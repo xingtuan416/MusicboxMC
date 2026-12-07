@@ -7,6 +7,30 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-07
+
+### Added
+
+- Choose between lateral redstone branches and a raised smooth-stone dust line. The configuration page shows both circuits with textured blocks from matching four-chord exports.
+
+### Fixed
+
+- Map all 47 GM 1 percussion keys to available note-block sounds. Cowbell no longer depends on the track title.
+- Preserve note intervals in timpani and melodic tom parts. Keep common strings, organs and choir parts out of the piano extension and recognize more orchestral track names.
+
+- Preserve every tap on a shared lane and account for the pickup wire when powering wide chords. Use an independent feed when tapping another lane would require as many or more blocks.
+- Apply valid sparse-lane sharing to compact layouts, and avoid counting the same out-of-range or unmapped notes twice in forced merges.
+- Preserve MIDI attacks without release events, ignore empty logical tracks created by setup events, and reject invalid tempo data.
+- Fold the command player's startup chain to keep long songs within a compact footprint.
+- Save new projections on file systems without hard links while preserving the native Save As overwrite confirmation.
+- Clear stale check and export results after an import fails. Correct warning track numbers and use default values when numeric fields are cleared.
+
+### Changed
+
+- Preview the projection before choosing a save location. The wiring view shows schematic coordinates and supports zooming and resizing.
+- Cancel obsolete layout measurements when a newer request or an explicit check takes priority.
+- Harden the Electron request boundary, reject MIDI files larger than 50 MiB, and bound the memory needed to read a schematic.
+
 ## [0.4.7] - 2026-11-27
 
 ### Fixed
@@ -487,7 +511,8 @@ First release. Windows x64, Electron 33.
 - Pure TypeScript NBT codec and Litematica bit packing; output is a Java 1.20.4
   `.litematic` that Litematica loads directly.
 
-[Unreleased]: https://github.com/xingtuan416/MusicboxMC/compare/v0.4.7...HEAD
+[Unreleased]: https://github.com/xingtuan416/MusicboxMC/compare/v0.4.8...HEAD
+[0.4.8]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.8
 [0.4.7]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.7
 [0.4.6]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.6
 [0.4.5]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.5

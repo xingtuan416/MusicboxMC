@@ -28,11 +28,10 @@ export interface PlacedNote {
 /**
  * One tap point on the main line: a group of notes that fires on the same redstone tick.
  *
- * `x` is the cell the branch column sits on, `t` the redstone tick at which the main
- * line reaches it.
+ * Compact groups start at their timing repeater. Staged groups start at their feed block.
  */
 export interface Tap {
-  /** X of the branch column. */
+  /** X of the group input. */
   x: number;
   /**
    * The group's quantised **music** time, in redstone ticks.
@@ -244,19 +243,17 @@ export interface LayoutResult {
   trackInstruments: TrackInstrumentInfo[];
 }
 
+/** Chord topology for ordinary and compact forced redstone tracks. */
+export type RedstoneLayout = 'lateral' | 'conveyor';
+
 export interface LayoutConfig {
+  redstoneLayout: RedstoneLayout;
   baseTps: number;
-  /**
-   * Circuit layer: redstone dust, repeaters and note blocks all live here.
-   *
-   * There is only one layer because a note block **must have air directly above it**
-   * to sound, so dust cannot sit on top of a note block and has to be adjacent on the
-   * same layer instead.
-   */
+  /** Notes, repeaters and spine stones sit here. Conveyor dust sits one block higher. */
   circuitY: number;
   /** Floor layer, directly under the circuit layer, so dust does not pop off. */
   floorY: number;
-  /** How many rows a branch column may extend to one side; total chord capacity is 2*dMax + 1. */
+  /** Capacity setting for ordinary lanes (2*dMax + 1 notes) and staged bus sections. */
   dMax: number;
   trackPitch: number | 'auto';
 }

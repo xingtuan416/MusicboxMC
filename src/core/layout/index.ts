@@ -5,9 +5,11 @@ import {
   gameTickToRedstone,
   chordSideRows,
   groupFootprint,
+  lateralReach,
   naturalSamples,
   ALIGN_TOLERANCE_CELLS,
   MAX_LAYOUT_BLOCKS,
+  type BuildTrackOptions,
   type TrackNote,
   type XPlan,
 } from './track';
@@ -21,7 +23,7 @@ import type {
 } from './types';
 import { boundsOf, sizeOf } from './placement';
 import type { SongModel } from '../midi/types';
-import { coreError } from '../errors';
+import { CoreError, coreError } from '../errors';
 import { DEFAULT_REGIONS, type PitchRegion, type RegionTable } from '../palette/pitchMap';
 import {
   createBlockResolver,
@@ -42,6 +44,7 @@ import { applyWireConnections } from './wiring';
 import { mapTrackNotes, type NoteToPlace } from './groups';
 
 export const DEFAULT_LAYOUT_CONFIG: LayoutConfig = {
+  redstoneLayout: 'conveyor',
   baseTps: 20,
   circuitY: 1,
   floorY: 0,
@@ -405,6 +408,36 @@ function hasRepeatedCell(track: TrackSkeleton): boolean {
   return false;
 }
 
+function buildLane(
+  options: BuildTrackOptions,
+  ride: BuildTrackOptions['ride'],
+): ReturnType<typeof buildTrack> {
+  if (!ride) return buildTrack(options);
+
+  let borrowed: ReturnType<typeof buildTrack>;
+  try {
+    borrowed = buildTrack({ ...options, ride });
+  } catch (error) {
+    if (!(error instanceof CoreError) || error.code !== 'LAYOUT_BLOCK_LIMIT') throw error;
+    return buildTrack(options);
+  }
+  if (
+    hasRepeatedCell(borrowed.track) ||
+    borrowed.warnings.some((warning) => warning.code === 'SPATIAL_DRIFT')
+  ) {
+    return buildTrack(options);
+  }
+
+  // A corridor can cost more than the head it replaces. Stop building the independent
+  // option as soon as it exceeds the borrowed layout's cost. Ties keep the independent input.
+  try {
+    return buildTrack({ ...options, blockBudget: borrowed.track.placements.length });
+  } catch (error) {
+    if (!(error instanceof CoreError) || error.code !== 'LAYOUT_BLOCK_LIMIT') throw error;
+    return borrowed;
+  }
+}
+
 interface RidePlan {
   x: number;
   hostZ: number;
@@ -435,10 +468,10 @@ function chooseRide(
   tracks: readonly TrackSkeleton[],
   zBase: number,
   notes: readonly NoteToPlace[],
-  maxChordNotes: number,
   plan: XPlan,
   base: number,
   cells: LaneCells,
+  config: LayoutConfig,
 ): RidePlan | null {
   let firstRt = Number.POSITIVE_INFINITY;
   let firstNotes = 0;
@@ -451,10 +484,10 @@ function chooseRide(
     if (rt === firstRt) firstNotes++;
   }
   if (!Number.isFinite(firstRt)) return null;
-  firstNotes = Math.min(firstNotes, maxChordNotes);
   const atRt = firstRt + base;
   const target = plan.targetX(atRt);
   if (target < MIN_RIDE_HEAD) return null;
+  const branchReach = lateralReach(Math.min(firstNotes, chordCapacity(config.dMax)), config.redstoneLayout);
   let best: RidePlan | null = null;
   for (const host of tracks) {
     if (!host.line || host.line.length === 0) continue;
@@ -484,8 +517,8 @@ function chooseRide(
         }
       }
       if (!clear) continue;
-      const footprint = groupFootprint(atRt - prevRt, firstNotes, false);
-      if (cell.x + 1 + footprint.noteOffset > target) continue;
+      const footprint = groupFootprint(atRt - prevRt, false, 1, branchReach);
+      if (footprint.firstSlotCap < 0 || cell.x + 1 + footprint.noteOffset > target) continue;
       // Latest cell wins; at equal x the shorter corridor wins because it is fewer blocks.
       if (!best || cell.x > best.x || (cell.x === best.x && corridor.length < best.corridor.length)) {
         best = { x: cell.x, hostZ: host.zBase, prevRt, hostTrackIndex: host.trackIndex, corridor, facing };
@@ -518,7 +551,7 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
       // The plan's grouping loop advances by comparing `atRt`, and `NaN === NaN` is
       // false, so a non-finite tick would spin forever instead of failing. Refuse it.
       if (!Number.isSafeInteger(tick) || tick < 0) {
-        throw coreError('LAYOUT_INVALID_TICK', { track: t.index, tick: n.timeSec });
+        throw coreError('LAYOUT_INVALID_TICK', { track: t.index, timeSec: n.timeSec });
       }
       return { tick, midi: n.midi };
     });
@@ -591,7 +624,7 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
           notes: input.notes.length,
         });
       }
-      if (input.notes.length > 0) {
+      if (input.notes.length > 0 && INSTRUMENTS[input.voicing.instrument].range !== null) {
         // Span is the written range before the whole-track octave fit; transpose and
         // octave offset move every note together and cannot change it. `outside` is
         // counted after that fit, which is what the warning needs to say.
@@ -633,16 +666,15 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
   const trackInputs = applyLaneGroups(merged, opts.laneGroups);
 
   if (opts.forceMergeSameInstrument) {
-    const forced = buildForcedLayout(inputs, {
+    const forced = buildForcedLayout({
       config,
-      regions,
       resolve,
-      transpose: opts.transpose,
-      outOfRange: opts.outOfRange,
+      mappedNotes,
     });
     return {
       ...forced,
       warnings: [...instrumentWarnings, ...forced.warnings],
+      rangeShift: rangeShiftTotal,
       trackInstruments: trackInstrumentsFor(inputs, assignments, opts.transpose),
     };
   }
@@ -654,7 +686,6 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
     const at = orderedInputs.findIndex((input) => input.sourceIndices.includes(standTrackIndex));
     if (at > 0) orderedInputs.unshift(...orderedInputs.splice(at, 1));
   }
-  const maxSideRows = Math.max(1, Math.min(14, Math.floor(config.dMax)));
   const maxChordNotes = chordCapacity(config.dMax);
   const laneNotes = new Map(
     trackInputs.map(({ index, sourceIndices }) => [
@@ -682,6 +713,7 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
       notes.map((note) => note.source),
       base,
       maxChordNotes,
+      config.redstoneLayout,
     )) {
       for (const sample of lane) samples.push({ ...sample, trackId: sampleLane });
       sampleLane++;
@@ -733,7 +765,8 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
       // The row count only depends on tick and pitch, which the source note still has.
       const sides = chordSideRows(
         pending.map((note) => note.source),
-        maxSideRows,
+        maxChordNotes,
+        config.redstoneLayout,
       );
       // One empty row always remains between two neighbours; an explicit trackPitch is a
       // minimum centre distance, never a collision.
@@ -786,28 +819,14 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
         plan,
       };
       const ride =
-        opts.laneRide === true
-          ? chooseRide(tracks, zBase, pending, maxChordNotes, plan, base, laneCells)
-          : null;
-      const hostTrack = ride ? tracks.find((candidate) => candidate.zBase === ride.hostZ) : undefined;
-      let built = buildTrack(ride ? { ...buildOptions, ride } : buildOptions);
-      // A tap that cannot be padded back onto the reference line would place notes east of
-      // their tick; the head is the fallback that never drifts.
-      if (ride && built.warnings.some((warning) => warning.code === 'SPATIAL_DRIFT')) {
-        built = buildTrack(buildOptions);
-      }
-      // The corridor is chosen before this lane's own branches exist, so it can land on
-      // one of them. Two blocks in one cell would paste as one, silently breaking the tap;
-      // the head is the fallback that always fits.
-      if (ride && built.track.ride && hasRepeatedCell(built.track)) {
-        built = buildTrack(buildOptions);
-      }
-      const { track, warnings: w, overflow, placed: pl, rangeShift: laneShift } = built;
-      if (hostTrack && track.ride) {
-        // The tap changes how the host's dust connects towards the gap row.
-        applyWireConnections([...hostTrack.placements, ...track.placements]);
-      }
-
+        opts.laneRide === true ? chooseRide(tracks, zBase, pending, plan, base, laneCells, config) : null;
+      const {
+        track,
+        warnings: w,
+        overflow,
+        placed: pl,
+        rangeShift: laneShift,
+      } = buildLane(buildOptions, ride ?? undefined);
       for (const warning of w) warnings.push(warning);
       rangeShiftTotal.notes += laneShift.notes;
       rangeShiftTotal.maxSemitones = Math.max(rangeShiftTotal.maxSemitones, laneShift.maxSemitones);
@@ -829,7 +848,10 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
 
   // Bounding box over everything. Region origins are derived from it, so getting this
   // wrong makes the exported coordinates fall outside the region.
-  const bounds = boundsOf(tracks.flatMap((track) => track.placements));
+  const placements = tracks.flatMap((track) => track.placements);
+  // A host can feed several guest lanes. Recalculate against the entire circuit at once.
+  if (tracks.some((track) => track.ride)) applyWireConnections(placements);
+  const bounds = boundsOf(placements);
   // An empty layout keeps the size it reported before: this is a de-duplication, not a
   // change of behaviour.
   const min: Vec3 = bounds ? bounds.min : { x: 0, y: 0, z: 0 };

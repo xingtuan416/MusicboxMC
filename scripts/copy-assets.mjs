@@ -1,5 +1,5 @@
-import { cpSync, mkdirSync, existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { cpSync, mkdirSync, existsSync, lstatSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -11,6 +11,37 @@ import { fileURLToPath } from 'node:url';
  *   dist/src/main/index.js → __dirname/../assets   = dist/src/assets
  */
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const dist = join(root, 'dist');
+
+function filesUnder(directory) {
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => join(entry.parentPath, entry.name));
+}
+
+const expected = new Set(['src/renderer/icon.png']);
+const add = (file) => expected.add(file.replaceAll('\\', '/'));
+for (const file of filesUnder(join(root, 'src', 'renderer'))) add(relative(root, file));
+for (const file of filesUnder(join(root, 'assets'))) add(join('src', relative(root, file)));
+for (const directory of ['src', 'scripts']) {
+  for (const file of filesUnder(join(root, directory))) {
+    if (!file.endsWith('.ts') || file.endsWith('.d.ts')) continue;
+    const output = relative(root, file).replace(/\.ts$/, '.js');
+    add(output);
+    add(output + '.map');
+  }
+}
+
+if (
+  lstatSync(dist, { throwIfNoEntry: false })?.isSymbolicLink() ||
+  (existsSync(dist) && realpathSync(dist) !== join(realpathSync(root), 'dist'))
+) {
+  throw new Error('[copy-assets] dist must be inside the project directory');
+}
+for (const file of filesUnder(dist)) {
+  if (!expected.has(relative(dist, file).replaceAll('\\', '/'))) rmSync(file);
+}
 
 function copyIntoDist(from, to, label) {
   if (!existsSync(from)) {

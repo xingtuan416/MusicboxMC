@@ -36,15 +36,20 @@ function looksRecovered(decoded: string): boolean {
  * 0x81-0xFE followed by a trail byte in 0x40-0xFE, 0x7F excluded.
  */
 function isGbkShaped(bytes: Uint8Array): boolean {
+  let hasUnambiguousPair = false;
+  let hasLatinLetterTrail = false;
   for (let index = 0; index < bytes.length; index++) {
     const byte = bytes[index]!;
     if (byte < 0x80) continue;
     if (byte < 0x81 || byte > 0xfe) return false;
     const trail = bytes[index + 1];
     if (trail === undefined || trail < 0x40 || trail > 0xfe || trail === 0x7f) return false;
+    if (trail < 0x80 && /[A-Za-z]/.test(String.fromCharCode(trail))) hasLatinLetterTrail = true;
+    else hasUnambiguousPair = true;
     index++;
   }
-  return true;
+  // One accented Latin-1 letter followed by ASCII can look like a GBK pair.
+  return hasUnambiguousPair || !hasLatinLetterTrail;
 }
 
 /** Decode with one encoding, or null when the runtime cannot or the result is unusable. */
@@ -60,6 +65,7 @@ function tryDecode(encoding: string, bytes: Uint8Array): string | null {
 
 /** Recover a MIDI text event that was written in a legacy encoding. */
 export function decodeMidiText(value: string): string {
+  value = value.replace(/\0+$/, '');
   if (!value) return value;
 
   let hasHighByte = false;

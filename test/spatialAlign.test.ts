@@ -15,10 +15,10 @@ import { songOfTracks } from './helpers/song';
 
 const cfg = { ...DEFAULT_LAYOUT_CONFIG };
 
-/** (Song redstone tick, note-column X) for each of a track's groups. taps[].x is the branch column; the note column sits 2 cells further along. */
+/** (Song redstone tick, note-column X) for each of a track's groups. The first note anchors a multi-column chord. */
 function noteXs(res: ReturnType<typeof layout>, trackIdx: number): Array<{ rt: number; x: number }> {
   const tr = res.tracks[trackIdx]!;
-  return tr.taps.map((t) => ({ rt: t.t, x: t.x + 2 }));
+  return tr.taps.map((t) => ({ rt: t.t, x: t.notes[0]!.notePos.x }));
 }
 
 /** The track's X at rt, taken from the last group no later than rt. */
@@ -171,7 +171,7 @@ describe('multi-track spatial alignment: X follows song time', () => {
     const a = noteXs(res, 0);
     const b = noteXs(res, 1);
 
-    expect(Math.abs(a.find((sample) => sample.rt === 20)!.x - 20)).toBe(0);
+    expect(a.find((sample) => sample.rt === 20)?.x).toBe(19);
     expect(b.find((sample) => sample.rt === 20)?.x).toBe(a.find((sample) => sample.rt === 20)?.x);
     expect(res.warnings.some((w) => w.code === 'SPATIAL_DRIFT')).toBe(false);
   });

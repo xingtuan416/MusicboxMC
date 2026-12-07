@@ -62,7 +62,7 @@ function clampDelay(d: number): number {
 
 /** Stable palette key, used for deduplication. */
 export function stateKey(s: BlockState): string {
-  if (!s.properties) return s.name;
-  const keys = Object.keys(s.properties).sort();
+  const keys = Object.keys(s.properties ?? {}).sort();
+  if (keys.length === 0) return s.name;
   return `${s.name}[${keys.map((k) => `${k}=${s.properties![k]}`).join(',')}]`;
 }

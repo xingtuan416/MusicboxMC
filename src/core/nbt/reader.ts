@@ -89,7 +89,8 @@ class NbtReader {
     return s;
   }
 
-  private payload(type: TagType): NbtTag {
+  private payload(type: TagType, depth = 0): NbtTag {
+    if (depth > 512) throw coreError('NBT_NESTING_LIMIT', { limit: 512 });
     switch (type) {
       case TagType.Byte:
         return nbt.byte(this.i8());
@@ -127,7 +128,7 @@ class NbtReader {
         const elementType = this.u8() as TagType;
         const len = this.collectionLength(1);
         const items: NbtTag[] = [];
-        for (let i = 0; i < len; i++) items.push(this.payload(elementType));
+        for (let i = 0; i < len; i++) items.push(this.payload(elementType, depth + 1));
         return { type: TagType.List, elementType, value: items } satisfies NbtList;
       }
       case TagType.Compound: {
@@ -136,7 +137,7 @@ class NbtReader {
           const childType = this.u8() as TagType;
           if (childType === TagType.End) break;
           const name = this.str();
-          map.set(name, this.payload(childType));
+          map.set(name, this.payload(childType, depth + 1));
         }
         return { type: TagType.Compound, value: map } satisfies NbtCompound;
       }

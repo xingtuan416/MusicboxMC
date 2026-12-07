@@ -20,8 +20,8 @@ import type { BlockPlacement, Vec3 } from '../layout/types';
  *   a plain conductor never reports strong power of its own, which is what makes the
  *   layout's single-hop note rows work.
  *
- * Not modelled, so not verified: block update order and repeater priorities, quasi
- * connectivity, comparators, torches, dust climbing blocks, entities, server
+ * Outside the model: general block update order, quasi connectivity, comparators,
+ * torches, dust climbing blocks, entities, server
  * performance. Chunk loading is modelled only as 'blocks in an unloaded chunk do not
  * tick'; the caller supplies the policy and an overdue repeater tick is replayed once
  * the chunk is loaded again.
@@ -36,10 +36,12 @@ export interface SolidBlock {
   kind: 'solid';
   /** Block id, so a test can name the offending block. */
   block: string;
+  nonConducting?: boolean;
 }
 export interface WireBlock {
   kind: 'wire';
   power: number;
+  sides?: Partial<Record<Horizontal, string>>;
 }
 export interface RepeaterBlock {
   kind: 'repeater';
@@ -148,7 +150,7 @@ export interface RedstoneSimOptions {
 export class RedstoneSim {
   private readonly blocks = new Map<string, SimBlock>();
   /** Due tick -> repeater keys. */
-  private readonly due = new Map<number, Set<string>>();
+  private readonly due = new Map<number, Map<string, number>>();
   private readonly dueKeys = new Set<string>();
   private readonly wireDirty = new Set<string>();
   private readonly checkDirty = new Set<string>();
@@ -272,21 +274,24 @@ export class RedstoneSim {
     const bucket = this.due.get(this.tick);
     if (!bucket) return;
     this.due.delete(this.tick);
-    for (const key of [...bucket]) {
+    const ordered = [...bucket].sort(([, a], [, b]) => a - b);
+    for (const [key, priority] of ordered) {
       this.dueKeys.delete(key);
       const pos = parseKey(key);
       const block = this.blocks.get(key);
       if (block?.kind !== 'repeater') continue;
       if (!this.chunkLoaded(pos)) {
         // An unloaded chunk does not tick; replay the overdue tick once it is back.
-        this.schedule(key, this.tick + 1);
+        this.schedule(key, this.tick + 1, priority);
         continue;
       }
       if (this.isLocked(pos, block)) continue;
       const wanted = this.repeaterInput(pos, block) > 0;
-      if (wanted === block.powered) continue;
-      block.powered = wanted;
+      if (block.powered && wanted) continue;
+      block.powered = !block.powered;
+      if (block.powered && !wanted) this.schedule(key, this.tick + block.delay * 2, 1);
       this.notifyRepeater(pos, block);
+      this.drain();
     }
   }
 
@@ -360,23 +365,22 @@ export class RedstoneSim {
         return directionBetween(to, from) === block.facing ? MAX_POWER : 0;
       }
       case 'wire': {
-        // Vanilla dust feeds a repeater only along that repeater's axis; otherwise a
-        // branch column touching a repeater's side would power it early.
-        if (target.kind === 'repeater') {
-          return directionBetween(to, from) === target.facing ? block.power : 0;
-        }
-        return block.power;
+        const direction = directionBetween(from, to);
+        if (direction === null || direction === 'up') return 0;
+        if (direction === 'down') return target.kind === 'wire' ? 0 : block.power;
+        return block.sides?.[direction] === 'none' ? 0 : block.power;
       }
       case 'solid':
+        return block.nonConducting ? 0 : this.strongPower(from, target.kind !== 'wire');
       case 'note':
-        return this.strongPower(from);
+        return this.strongPower(from, target.kind !== 'wire');
       default:
         return 0;
     }
   }
 
   /** Vanilla World.getStrongPower: what the emitters around pos push into it. */
-  private strongPower(pos: Vec3): number {
+  private strongPower(pos: Vec3, includeDust: boolean): number {
     let best = 0;
     for (const offset of OFFSETS) {
       const neighbour = offsetPos(pos, offset);
@@ -385,6 +389,8 @@ export class RedstoneSim {
         if (block.powered && block.facing === offset.name) best = MAX_POWER;
       } else if (block.kind === 'source') {
         best = Math.max(best, Math.min(MAX_POWER, block.power));
+      } else if (includeDust && block.kind === 'wire') {
+        best = Math.max(best, this.powerFrom(neighbour, pos));
       }
     }
     return best;
@@ -403,28 +409,30 @@ export class RedstoneSim {
   }
 
   private isLocked(pos: Vec3, block: RepeaterBlock): boolean {
-    // Vanilla locks a repeater when the block in front of it is a diode that does not
-    // point straight back at it (DiodeBlock.isFacingTowardsRepeater).
-    const front = offsetByName(pos, OPPOSITE[block.facing]);
-    if (!front) return false;
-    const other = this.get(front);
-    if (other.kind !== 'repeater' || !other.powered) return false;
-    return other.facing !== OPPOSITE[block.facing];
+    const sides: Horizontal[] =
+      block.facing === 'east' || block.facing === 'west' ? ['north', 'south'] : ['east', 'west'];
+    return sides.some((side) => {
+      const other = this.get(offsetByName(pos, side)!);
+      return other.kind === 'repeater' && other.powered && other.facing === side;
+    });
   }
 
   private checkRepeater(key: string, pos: Vec3, block: RepeaterBlock): void {
     if (this.isLocked(pos, block)) return;
     const wanted = this.repeaterInput(pos, block) > 0;
     if (wanted === block.powered) return;
-    this.schedule(key, this.tick + block.delay * 2);
+    const out = OPPOSITE[block.facing];
+    const front = this.get(offsetByName(pos, out)!);
+    const priority = front.kind === 'repeater' && front.facing !== block.facing ? 0 : block.powered ? 1 : 2;
+    this.schedule(key, this.tick + block.delay * 2, priority);
   }
 
-  private schedule(key: string, dueTick: number): void {
+  private schedule(key: string, dueTick: number, priority: number): void {
     if (this.dueKeys.has(key)) return;
     this.dueKeys.add(key);
     const bucket = this.due.get(dueTick);
-    if (bucket) bucket.add(key);
-    else this.due.set(dueTick, new Set([key]));
+    if (bucket) bucket.set(key, priority);
+    else this.due.set(dueTick, new Map([[key, priority]]));
   }
 
   private checkNote(key: string, block: NoteBlock): void {
@@ -432,7 +440,7 @@ export class RedstoneSim {
     const powered = this.isBlockPowered(pos);
     if (powered === block.powered) return;
     block.powered = powered;
-    if (!powered) return;
+    if (!powered || this.get({ ...pos, y: pos.y + 1 }).kind !== 'air') return;
     const list = this.triggers.get(key);
     if (list) list.push(this.tick);
     else this.triggers.set(key, [this.tick]);
@@ -450,6 +458,7 @@ export class RedstoneSim {
       if (!cell) break;
       network.push(cell);
       for (const offset of OFFSETS) {
+        if (offset.dy !== 0) continue;
         const next = offsetPos(cell, offset);
         const key = keyOf(next.x, next.y, next.z);
         if (seen.has(key)) continue;
@@ -491,6 +500,15 @@ export class RedstoneSim {
         const block = this.blocks.get(key);
         if (!block) continue;
         if (block.kind === 'repeater' || block.kind === 'note') this.checkDirty.add(key);
+        if (block.kind === 'note' || (block.kind === 'solid' && !block.nonConducting)) {
+          for (const around of OFFSETS) {
+            const receiver = offsetPos(next, around);
+            const kind = this.get(receiver).kind;
+            if (kind === 'repeater' || kind === 'note') {
+              this.checkDirty.add(keyOf(receiver.x, receiver.y, receiver.z));
+            }
+          }
+        }
       }
     }
   }
@@ -511,7 +529,9 @@ export class RedstoneSim {
 export function toSimBlock(placement: BlockPlacement): SimBlock | null {
   const { block, props } = placement;
   if (block === 'minecraft:air') return null;
-  if (block === 'minecraft:redstone_wire') return { kind: 'wire', power: Number(props?.power ?? 0) };
+  if (block === 'minecraft:redstone_wire') {
+    return { kind: 'wire', power: Number(props?.power ?? 0), sides: props };
+  }
   if (block === 'minecraft:repeater') {
     const facing = props?.facing;
     if (facing !== 'north' && facing !== 'east' && facing !== 'south' && facing !== 'west') return null;
@@ -522,8 +542,12 @@ export function toSimBlock(placement: BlockPlacement): SimBlock | null {
       kind: 'note',
       instrument: props?.instrument ?? 'harp',
       note: Number(props?.note ?? 0),
-      powered: false,
+      powered: props?.powered === 'true',
     };
   }
-  return { kind: 'solid', block };
+  return {
+    kind: 'solid',
+    block,
+    nonConducting: /(?:glass(?:_pane)?|glowstone|_sign|_button)$/.test(block),
+  };
 }

@@ -117,7 +117,7 @@ export function collectEvents(
           notes: track.notes.length,
         });
       }
-      if (track.notes.length > 0) {
+      if (track.notes.length > 0 && INSTRUMENTS[voicing.instrument].range !== null) {
         let low = Number.POSITIVE_INFINITY;
         let high = Number.NEGATIVE_INFINITY;
         for (const note of track.notes) {
@@ -161,7 +161,7 @@ export function collectEvents(
           octaveOffset,
         );
       } else {
-        const drum = mapDrumNote(note.midi, track.name);
+        const drum = mapDrumNote(note.midi, track.name, voicing.extended);
         if (drum === null) {
           droppedDrums += 1;
           continue;

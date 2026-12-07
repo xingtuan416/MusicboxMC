@@ -7,6 +7,7 @@ import { parseMidi } from '../src/core/midi/parse';
 import { assignTracks } from '../src/core/palette/assignment';
 import { RedstoneSim, toSimBlock, type SimBlock } from '../src/core/sim/redstone';
 import { generate, measureLayout } from '../src/main/generate';
+import { songOfTracks } from './helpers/song';
 
 const FIXTURE = resolve('test/fixtures/happy-birthday-16.mid');
 const song = parseMidi(readFileSync(FIXTURE));
@@ -147,10 +148,67 @@ describe('borrowing power from the neighbouring lane', () => {
     const after = plannedTicks(result);
     expect(after.size).toBe(before.size);
     for (const [key, actual] of before) expect(after.get(key)).toBe(actual);
+
+    const sound = (layoutResult: LayoutResult) => {
+      const sim = drive(layoutResult);
+      sim.run(layoutResult.totalTicks + 4);
+      return sim.noteTriggers.map(({ tick, instrument, note }) => `${tick}:${instrument}:${note}`).sort();
+    };
+    expect(sound(result)).toEqual(sound(legacy));
   });
 
-  it('fires every note at its planned tick when the borrowed lanes are unpowered', () => {
-    for (const mergeSameInstrument of [false, true]) expectOnSchedule(mergeSameInstrument);
+  it('keeps the independent head when the power corridor costs more blocks', () => {
+    const dense = [0, 6, 10, 18, 24, 30, 44, 68].flatMap((tick) =>
+      Array.from({ length: tick === 10 || tick === 44 ? 7 : 1 }, (_, i) => ({ midi: 53 + i, tick })),
+    );
+    const source = songOfTracks([
+      [{ midi: 53, tick: 10 }],
+      dense,
+      [53, 54, 55].map((midi) => ({ midi, tick: 88 })),
+    ]);
+    const config = { dMax: 8 };
+    const independent = layout(source, { config });
+    const automatic = layout(source, { config, laneRide: true });
+
+    expect(blockCount(automatic)).toBe(blockCount(independent));
+    expect(automatic.tracks[2]!.ride).toBeUndefined();
+    expect(plannedTicks(automatic)).toEqual(plannedTicks(independent));
+  });
+
+  it.each(['conveyor', 'lateral'] as const)(
+    'fires every note on time with %s and borrowed lanes unpowered',
+    (redstoneLayout) => {
+      for (const mergeSameInstrument of [false, true]) {
+        const result = layout(song, {
+          ...base,
+          config: { ...base.config, redstoneLayout },
+          laneRide: true,
+          mergeSameInstrument,
+        });
+        expect(result.tracks.some((track) => track.ride)).toBe(true);
+        checkOnSchedule(result);
+      }
+    },
+  );
+
+  it('keeps every tap connected when two guest lanes use the same host', () => {
+    const result = layout(song, { assignments, laneRide: true, config: { dMax: 14 } });
+    const sharedHost = result.tracks.find(
+      (host) => result.tracks.filter((guest) => guest.ride?.hostZ === host.zBase).length > 1,
+    );
+    expect(sharedHost).toBeDefined();
+    for (const guest of result.tracks) {
+      const ride = guest.ride;
+      if (!ride || ride.hostZ !== sharedHost!.zBase) continue;
+      const tap = sharedHost!.placements.find(
+        (placement) =>
+          placement.pos.x === ride.x &&
+          placement.pos.z === ride.hostZ &&
+          placement.block === 'minecraft:redstone_wire',
+      );
+      expect(tap?.props?.[guest.zBase > ride.hostZ ? 'south' : 'north']).toBe('side');
+    }
+    checkOnSchedule(result);
   });
 
   // Folding a lane onto its neighbour deepens the host's chord rows, which is exactly the
@@ -164,11 +222,6 @@ describe('borrowing power from the neighbouring lane', () => {
     );
   });
 });
-
-/** Run the real simulator over one layout and assert every note lands on its planned tick. */
-function expectOnSchedule(mergeSameInstrument: boolean): void {
-  checkOnSchedule(layout(song, { ...base, laneRide: true, mergeSameInstrument }));
-}
 
 /** Assert every note of one layout lands on the tick its group planned. */
 function checkOnSchedule(result: LayoutResult): void {
@@ -215,7 +268,9 @@ describe('borrowed power through generation', () => {
     expect(info!.count).toBeGreaterThan(0);
     const measure = measureLayout(FIXTURE, { laneRide: true });
     expect(measure.riddenLanes).toBe(info!.count);
-    expect(measure.blockCount).toBe(generated.result.stats.circuitBlocks);
+    expect(measure.blockCount).toBe(
+      generated.result.regions.reduce((total, region) => total + region.blockCount, 0),
+    );
     expect(measure.noteBlockCount).toBe(generated.result.stats.noteBlockCount);
     // The reported row count is what the reader will ask about: one repeater per row.
     // Only the gap between the two lanes is crossed - the host's own chord rows can make

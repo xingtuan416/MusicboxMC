@@ -41,7 +41,7 @@ CI 在 Node 26 上跑 `npm run check`、`verify:litematic` 与 `resourcepack:che
 | `src/core/`        | 纯逻辑，不依赖 Electron：`midi` `layout` `palette` `litematic` `nbt` `tempo` `command`                                                                                                                                                                                                                                       |
 | `src/main/`        | 主进程：`service`（编排）、`generate`、`analyze`、`messages`（错误码→中文）、`index`（窗口与 IPC）                                                                                                                                                                                                                           |
 | `src/preload/`     | `contextBridge`，渲染层唯一入口                                                                                                                                                                                                                                                                                              |
-| `src/renderer/`    | 界面：`app.js`（全部行为）、`preview.js`（画布）、`warningText.js`、`resourcepack.js`、`index.html`                                                                                                                                                                                                                          |
+| `src/renderer/`    | 界面：`app.js`（主流程与交互）、`state.js`（共享状态）、`preview.js` / `previewGeometry.js` / `blocks.js`（画布与图例）、`warningText.js`、`resourcepack.js`、`devmode.js`、`styles.css`、`index.html`                                                                                                                       |
 | `assets/`          | 应用图标 `icon.png` 与钢琴资源包                                                                                                                                                                                                                                                                                             |
 | `scripts/`         | `copy-assets.mjs`、`cli.ts`、`check-piano-pack.mjs`、`smoke-ipc.cjs`、`verify-ui.cjs`、`verify-about.cjs`、`verify-litematic-java.ts`、`serve-renderer.cjs`                                                                                                                                                                  |
 | `test/`            | vitest；`fixtures/` 有 `.mid`、`.litematic` 与 Java 校验器                                                                                                                                                                                                                                                                   |
@@ -66,7 +66,7 @@ CI 在 Node 26 上跑 `npm run check`、`verify:litematic` 与 `resourcepack:che
 
 - 测试只放 `test/**/*.test.ts`；`vitest.config.mts` 已排除 `dist`、`release`、`out`。
 - 夹具放 `test/fixtures/`，**必须入库**。`*.mid`、`*.litematic` 在 `.gitignore` 里被忽略，靠 `!test/fixtures/*.mid`、`!test/fixtures/*.litematic` 例外放行；新增夹具要同时确认例外覆盖。
-- 多乐器回归夹具是 `test/fixtures/happy-birthday-16.mid`：16 轨正好覆盖 13 种有音高乐器 + 3 种鼓，另有通道 9 上的 Cow Bell。`test/multiInstrument.test.ts` 依赖它，删掉会让测试少一大块。
+- 多乐器回归夹具是 `test/fixtures/happy-birthday-16.mid`：覆盖全部 16 种经典音符盒乐器，包括通道 9 上的 Cow Bell。`test/multiInstrument.test.ts` 依赖它，删掉会让测试少一大块。
 - 修 bug 必须附一条**修复前会失败**的测试。
 - 格式类断言不能只靠自己读写往返：`test/fixtures/VerifyLitematic.java` 是按规范独立实现的校验器，`litematic` 的结构与位打包以它的输出为准。
 
@@ -103,8 +103,8 @@ CI 在 Node 26 上跑 `npm run check`、`verify:litematic` 与 `resourcepack:che
 3. **CRITICAL** `app://` 处理器只接受解析后位于构建产物 `dist/src/renderer/` 下的路径。渲染页面通过此协议使用的资源必须由 `scripts/copy-assets.mjs` 拷入该目录。
 4. **NEVER** 把 URL 交给 `shell.openPath`。本地路径用 `shell.openPath`，外部链接用 `shell.openExternal`。
 5. **MUST** 高频事件累积视口变更，用 `requestAnimationFrame` 合并每帧的预览重绘。逐事件调用 `renderPreview` 会拖慢长曲子的交互。
-6. **MUST** 走多乐器路径时把 `assignments` 传给 `layout()` / `buildCommandPlayback()`。省略分配会静默回退到按音高选槽的五槽钢琴映射。**通道 9（零基）**按鼓音符表和轨名逐音映射。其他通道按 **GM 音色 → 轨道名 → 竖琴** 识别，必须保留 `TrackModel.program`。锚点、底块和替代表见 `docs/multi-instrument.md`。
-7. **NEVER** 在同时发声的音符行之间留空行，或把和弦音符按两行间隔排。和弦行必须**相邻**：≤3 个音只给内联音符一个中继器，两侧靠音符盒单跳点亮；≥4 个音每行一个同延迟中继器。Java 1.20.4 的音符盒在受电状态从关变开时触发，持续受电期间增加供电来源不会再触发。强制合并的紧凑路径也用同一拓扑；只有超过紧凑路径容量（`min(2×dMax+1, 27)`，默认 27 音）的极端和弦才退回 staged 两行总线。注意普通布局的单列容量是 `2×dMax+1`（默认 29 音），超过它是拆轨而不是换拓扑。这条曾被改错成"每音隔一格"，既浪费空间又把相邻轨推出 48 格听距。
+6. **MUST** 走多乐器路径时把 `assignments` 传给 `layout()` / `buildCommandPlayback()`。省略分配会静默回退到按音高选槽的五槽钢琴映射。**通道 9（零基）**按 GM 1 鼓音符表逐音映射，35–81 必须全部有对应音色，表外才查轨名。其他通道按 **GM 音色 → 轨道名 → 竖琴** 识别，必须保留 `TrackModel.program`。锚点、底块和替代表见 `docs/multi-instrument.md`。
+7. **MUST** 普通轨道与强制合并紧凑路径共用所选和弦拓扑。≤3 音用一个中继器驱动内联音符盒及相邻音符盒。≥4 音可选横向分支，在同一 X 列同步触发，或石顶铺粉，每格两侧各放一个音符盒。音符盒上方须留空。横向分支与前一段补齐共用传输预算，石顶粉与后续首段补齐共用 15 格预算。跨轨对齐锚定和弦首音 X，并计入上一组的实际长度。普通轨道超过 `2×dMax+1`（默认 29 音）拆轨；强制合并超过 `min(2×dMax+1, 27)` 时全曲使用 staged 两行总线。
 8. **MUST** 共享 X 参考线从每条轨**实际补齐后的位置**递推，不能只看各轨独立的自然 X。历史补齐会改变后续每组的起点；丢掉它会让曾经补齐的轨超前于参考线且不产生 `SPATIAL_DRIFT`，长多轨音乐的同时音符会重新拉开。
 9. **MUST** 区分文件里没有 `programChange` 与显式 GM 0。`@tonejs/midi` 的乐器对象对两者都可返回 0。本项目从原始事件保留各逻辑轨的 GM 音色号，未声明时留为 `undefined`，使轨名兜底可达。
 10. **MUST** X 参考线只采样映射后会摆放的音符，并按真实和弦容量分列。借道候选和布线必须同时使用真实取电位置与相同的引线格计算。
@@ -115,6 +115,7 @@ CI 在 Node 26 上跑 `npm run check`、`verify:litematic` 与 `resourcepack:che
 15. **MUST** 投影覆盖确认由原生「另存为」处理。只写对话框确认的完整路径。目标在写入前发生变化时，要求重新选择。
 16. **MUST** Windows 打包保留原始 Electron EXE。Electron 45.3.2 / electron-builder 26.18.0 在 Windows 11 26300 上复现了重写 EXE 资源后沙箱渲染进程退出。保留 `signAndEditExecutable: false` 和 `disableAsarIntegrity: true` 的打包配置及渲染沙箱。发布前可用 `$env:MUSICBOXMC_SMOKE_EXE = 'release/win-unpacked/MusicboxMC.exe'; npm run smoke` 从成品复验。
 17. **MUST** 命令播放对所有映射音符使用 Java 1.20.4 的音符盒倍率 `2 ** ((note - 12) / 12)`。本项目将 `basedrum/snare/hat` 写为 `note=0`，相应的命令倍率必须是 `0.5`。
+18. **MUST** 多轨取电完成后按完整布局重算红石粉方向。同一宿主的所有取电点都必须保留连接。只从电路层的红石粉取电；落点与后续首段补齐共用传输预算，横向分支无续电中继器时还需计算第一组的分支深度。石顶粉与任何相邻低一层的红石粉之间须留出绝缘距离或用实体方块阻断台阶连线。包含补齐和走廊的借电轨道必须比独立布线方块少。导出回归要分别激活独立入口，只有其本轨和取电支路应触发。
 
 ## 常见故障
 

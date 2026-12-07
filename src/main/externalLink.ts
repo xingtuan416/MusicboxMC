@@ -14,7 +14,7 @@ export function allowedExternalUrl(raw: string): string | null {
   } catch {
     return null;
   }
-  if (url.protocol !== 'https:') return null;
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
   if (url.hostname !== 'github.com' && url.hostname !== 'www.github.com') return null;
   if (url.pathname !== REPOSITORY_PREFIX && !url.pathname.startsWith(`${REPOSITORY_PREFIX}/`)) {
     return null;

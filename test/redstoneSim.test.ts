@@ -26,6 +26,48 @@ function source(sim: RedstoneSim, x: number, z = 0): void {
 }
 
 describe('redstone simulator primitives', () => {
+  it('locks only from an active repeater pointing into the side', () => {
+    const sim = new RedstoneSim();
+    repeater(sim, 1);
+    repeater(sim, 2);
+    source(sim, 1);
+    sim.set({ x: 1, y: Y, z: -1 }, { kind: 'repeater', facing: 'north', powered: true, delay: 1 });
+    sim.set({ x: 1, y: Y, z: -2 }, { kind: 'source', power: 15 });
+    sim.settle();
+    sim.run(20);
+    expect(sim.get({ x: 1, y: Y, z: 0 })).toMatchObject({ powered: false });
+    sim.set({ x: 1, y: Y, z: -2 }, { kind: 'air' });
+    sim.settle();
+    sim.run(20);
+    expect(sim.get({ x: 2, y: Y, z: 0 })).toMatchObject({ powered: true });
+    sim.set({ x: 0, y: Y, z: 0 }, { kind: 'air' });
+    sim.settle();
+    sim.run(20);
+    expect(sim.get({ x: 2, y: Y, z: 0 })).toMatchObject({ powered: false });
+  });
+
+  it('honours a dust side and silences a covered note block', () => {
+    const sim = RedstoneSim.fromPlacements([
+      {
+        pos: { x: 0, y: Y, z: 0 },
+        block: 'minecraft:redstone_wire',
+        props: {
+          west: 'side',
+          east: 'side',
+          north: 'none',
+          south: 'none',
+        },
+      },
+      { pos: { x: 1, y: Y + 1, z: 0 }, block: 'minecraft:glass', props: {} },
+    ]);
+    source(sim, 0);
+    note(sim, 1);
+    note(sim, 0, 1);
+    sim.settle();
+    expect(sim.isBlockPowered({ x: 1, y: Y, z: 0 })).toBe(true);
+    expect(sim.isBlockPowered({ x: 0, y: Y, z: 1 })).toBe(false);
+    expect(sim.noteTriggers).toHaveLength(0);
+  });
   it('decays dust by one per cell and renews it at a repeater', () => {
     const sim = new RedstoneSim();
     for (let x = 0; x <= 3; x++) wire(sim, x);
@@ -55,6 +97,20 @@ describe('redstone simulator primitives', () => {
       sim.step();
       expect(sim.get({ x: 1, y: Y, z: 0 })).toMatchObject({ powered: true });
     }
+  });
+
+  it.each([
+    ['west', false, 2],
+    ['west', true, 1],
+    ['north', false, 0],
+    ['east', false, 0],
+  ] as const)('prioritizes a front repeater facing %s (powered: %s) at %i', (facing, powered, priority) => {
+    const sim = new RedstoneSim();
+    sim.set({ x: 1, y: Y, z: 0 }, { kind: 'repeater', facing: 'west', powered, delay: 1 });
+    sim.set({ x: 2, y: Y, z: 0 }, { kind: 'repeater', facing, powered: false, delay: 1 });
+    if (!powered) source(sim, 1);
+    sim.settle();
+    expect(sim['due'].get(2)?.get(`1,${Y},0`)).toBe(priority);
   });
 
   it('fires a note block once per rising edge', () => {

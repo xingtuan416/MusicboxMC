@@ -61,20 +61,15 @@ interface PackedRegion {
 function buildRegion(region: RegionData): PackedRegion {
   const { x: sx, y: sy, z: sz } = region.size;
   const volume = sx * sy * sz;
-  const blockPositions = region.tileEntities?.length
-    ? new Set(region.blocks.map((block) => `${block.x},${block.y},${block.z}`))
-    : new Set<string>();
-  const entityPositions = new Set<string>();
+  const entityPositions = new Set<number>();
   for (const entity of region.tileEntities ?? []) {
     const pos = ['x', 'y', 'z'].map((axis) => getInt(entity, axis));
     if (pos.some((value, i) => value < 0 || value >= [sx, sy, sz][i]!)) {
       throw coreError('LITEMATIC_ENTITY_OUT_OF_BOUNDS');
     }
-    if (!blockPositions.has(pos.join(','))) {
-      throw coreError('LITEMATIC_ENTITY_WITHOUT_BLOCK');
-    }
-    if (entityPositions.has(pos.join(','))) throw coreError('LITEMATIC_DUPLICATE_ENTITY');
-    entityPositions.add(pos.join(','));
+    const index = blockIndex(pos[0]!, pos[1]!, pos[2]!, sx, sz);
+    if (entityPositions.has(index)) throw coreError('LITEMATIC_DUPLICATE_ENTITY');
+    entityPositions.add(index);
   }
 
   // Palette: ID 0 must be minecraft:air
@@ -103,6 +98,12 @@ function buildRegion(region: RegionData): PackedRegion {
       paletteIndex.set(key, id);
     }
     indices[blockIndex(b.x, b.y, b.z, sx, sz)] = id;
+  }
+
+  for (const index of entityPositions) {
+    if (palette[indices[index]!]?.name === 'minecraft:air') {
+      throw coreError('LITEMATIC_ENTITY_WITHOUT_BLOCK');
+    }
   }
 
   // Count the final grid: duplicate coordinates and explicit air must not count as non-air.
@@ -245,7 +246,7 @@ function getVec3(c: NbtCompound, key: string): { x: number; y: number; z: number
 
 /** Decompress and parse a .litematic (in-house read-back for verification and simulation). */
 export function parseLitematic(buf: Buffer): ParsedLitematic {
-  const { tag } = readNbt(gunzipSync(buf));
+  const { tag } = readNbt(gunzipSync(buf, { maxOutputLength: 128 * 1024 * 1024 }));
   if (tag.type !== TagType.Compound) throw coreError('LITEMATIC_ROOT_NOT_COMPOUND');
 
   const version = getInt(tag, 'Version');
@@ -253,10 +254,14 @@ export function parseLitematic(buf: Buffer): ParsedLitematic {
 
   const metaTag = tag.value.get('Metadata');
   if (!metaTag || metaTag.type !== TagType.Compound) throw coreError('LITEMATIC_MISSING_METADATA');
+  const text = (key: string): string => {
+    const entry = metaTag.value.get(key);
+    return entry?.type === TagType.String ? entry.value : '';
+  };
   const metadata = {
-    name: (metaTag.value.get('Name') as { value: string }).value,
-    author: (metaTag.value.get('Author') as { value: string }).value,
-    description: (metaTag.value.get('Description') as { value: string }).value,
+    name: text('Name'),
+    author: text('Author'),
+    description: text('Description'),
     regionCount: getInt(metaTag, 'RegionCount'),
   };
 
@@ -264,10 +269,16 @@ export function parseLitematic(buf: Buffer): ParsedLitematic {
   if (!regionsTag || regionsTag.type !== TagType.Compound) throw coreError('LITEMATIC_MISSING_REGIONS');
 
   const regions: ParsedRegion[] = [];
+  let totalVolume = 0;
   for (const [name, regionTag] of regionsTag.value) {
     if (regionTag.type !== TagType.Compound) continue;
     const position = getVec3(regionTag, 'Position');
     const size = getVec3(regionTag, 'Size');
+    const volume = Math.abs(size.x) * Math.abs(size.y) * Math.abs(size.z);
+    totalVolume += volume;
+    if (volume === 0 || !Number.isSafeInteger(totalVolume) || totalVolume > MAX_LITEMATIC_VOLUME) {
+      throw coreError('LITEMATIC_VOLUME_LIMIT', { limit: MAX_LITEMATIC_VOLUME });
+    }
 
     const paletteTag = regionTag.value.get('BlockStatePalette');
     if (!paletteTag || paletteTag.type !== TagType.List) throw coreError('LITEMATIC_MISSING_PALETTE');
@@ -287,7 +298,6 @@ export function parseLitematic(buf: Buffer): ParsedLitematic {
     const statesTag = regionTag.value.get('BlockStates');
     if (!statesTag || statesTag.type !== TagType.LongArray) throw coreError('LITEMATIC_MISSING_BLOCK_STATES');
 
-    const volume = Math.abs(size.x) * Math.abs(size.y) * Math.abs(size.z);
     const bits = requiredBits(palette.length);
     if (!Number.isSafeInteger(volume) || statesTag.value.length !== longArrayLength(volume, bits)) {
       throw coreError('LITEMATIC_BLOCK_STATE_LENGTH');

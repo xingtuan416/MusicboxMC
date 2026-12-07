@@ -1,0 +1,2068 @@
+/* ==========================================================================
+ 1. Core palette and liquid-glass variables (Claude Warm Minimal x Apple Liquid Glass)
+ ========================================================================== */
+:root {
+  /* Makes height:auto animatable, so a group opens to its real height. */
+  interpolate-size: allow-keywords;
+  --bg-base: #f5f4ef;
+  --bg-surface: #eceae3;
+
+  --orb-warm: rgba(238, 222, 198, 0.6);
+  --orb-clay: rgba(217, 119, 87, 0.11);
+  --orb-sage: rgba(155, 175, 160, 0.16);
+
+  --ink-primary: #141413;
+  --ink-secondary: #63625c;
+  --ink-muted: #9a9890;
+
+  --obsidian: #18181b;
+  --obsidian-hover: #27272a;
+  --accent: #d97757;
+  --accent-soft: rgba(217, 119, 87, 0.12);
+
+  --success: #2e6f40;
+  --success-bg: rgba(46, 111, 64, 0.08);
+  --danger: #c93b2b;
+  --danger-bg: rgba(201, 59, 43, 0.08);
+
+  --glass-bg: rgba(255, 255, 255, 0.56);
+  --glass-bg-hover: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-line: rgba(20, 20, 19, 0.07);
+  --glass-shadow: 0 10px 30px -10px rgba(20, 20, 19, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable Display', 'Segoe UI',
+    'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color: var(--ink-primary);
+  background: linear-gradient(160deg, var(--bg-base) 0%, var(--bg-surface) 100%);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+ 2. Ambient breathing orbs (Subtle Ambient Light)
+ ========================================================================== */
+.ambient-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(95px);
+}
+
+.orb-1 {
+  width: 620px;
+  height: 620px;
+  background: var(--orb-warm);
+  top: -18%;
+  left: -8%;
+  animation: drift 24s ease-in-out infinite alternate;
+}
+
+.orb-2 {
+  width: 520px;
+  height: 520px;
+  background: var(--orb-clay);
+  bottom: -20%;
+  right: -5%;
+  animation: drift 28s ease-in-out infinite alternate-reverse;
+}
+
+.orb-3 {
+  width: 460px;
+  height: 460px;
+  background: var(--orb-sage);
+  top: 25%;
+  right: 22%;
+  animation: drift 20s ease-in-out infinite alternate;
+}
+
+@keyframes drift {
+  0% {
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    transform: translate(40px, 28px) scale(1.06);
+  }
+}
+
+/* ==========================================================================
+ 3. Frameless Electron window shell (Frameless Window Layout)
+ ========================================================================== */
+.electron-window {
+  position: relative;
+  z-index: 1;
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+}
+
+/* Frameless title bar; this is the window drag region. */
+.window-titlebar {
+  height: 52px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px 0 24px;
+  border-bottom: 1px solid var(--glass-line);
+  -webkit-app-region: drag;
+  flex-shrink: 0;
+}
+
+.titlebar-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  -webkit-app-region: no-drag;
+}
+
+.brand-mark {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink-primary);
+}
+
+/* The application icon, in the title bar. Copied into the renderer directory by
+   scripts/copy-assets.mjs: app:// refuses paths that leave it. */
+.brand-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.nav-back-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s var(--ease-out);
+}
+
+.nav-back-pill:hover {
+  background: var(--glass-bg-hover);
+  color: var(--ink-primary);
+}
+
+.nav-back-pill.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Step progress and navigation. */
+.titlebar-center {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  -webkit-app-region: no-drag;
+}
+
+.step-node {
+  width: 22px;
+  height: 5px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(20, 20, 19, 0.14);
+  cursor: pointer;
+  transition: all 0.3s var(--ease-out);
+}
+
+.step-node:not(:disabled):hover {
+  background: rgba(20, 20, 19, 0.32);
+}
+
+.step-node:disabled {
+  cursor: default;
+}
+
+.step-node.done {
+  background: var(--accent);
+  opacity: 0.55;
+}
+
+.step-node.current {
+  width: 38px;
+  background: var(--ink-primary);
+  opacity: 1;
+}
+
+/* Window controls: settings, minimise, maximise, close. */
+.titlebar-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+
+.win-btn {
+  width: 36px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.18s var(--ease-out);
+}
+
+.win-btn:hover {
+  background: rgba(20, 20, 19, 0.06);
+  color: var(--ink-primary);
+}
+
+.win-btn:active {
+  transform: scale(0.94);
+}
+
+.win-btn.win-close:hover {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.win-divider {
+  width: 1px;
+  height: 14px;
+  background: rgba(20, 20, 19, 0.12);
+  margin: 0 4px;
+}
+
+/* ==========================================================================
+ 4. One screen, one step workspace (One Screen, One Step Stage)
+ ========================================================================== */
+.workspace-viewport {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: calc(100vh - 52px);
+  overflow: hidden;
+}
+
+.screen-step {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /*
+    Vertical centring comes from .step-inner's margin:auto, not from
+    justify-content:center. The two look the same while the content is shorter than
+    the screen, but once it is taller, flex centring pushes the top out of view and
+    the scrollbar cannot bring it back - which is how step 4's buttons became
+    unreachable with every fold open.
+  */
+  padding: 40px 64px 80px;
+  /*
+    A step taller than the screen has to scroll, or its own action buttons fall
+    outside the window. The same applies to step 3 with many tracks.
+  */
+  overflow-y: auto;
+  overflow-x: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(14px) scale(0.99);
+  filter: blur(4px);
+  transition:
+    opacity 0.36s var(--ease-out),
+    transform 0.36s var(--ease-out),
+    filter 0.36s var(--ease-out);
+}
+
+.screen-step.active {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
+}
+
+/*
+  Vertical centring comes from auto margins, not from .screen-step's
+  justify-content:center: the latter pushes the top out of view when the content is
+  taller than the screen and it cannot be scrolled back. Step 1 does not use
+  .step-inner, so both selectors are needed.
+*/
+.step-inner,
+.hero-minimal {
+  margin: auto;
+}
+
+.step-inner {
+  width: 100%;
+  max-width: 820px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+/* Display type scale. */
+.step-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.step-index {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.step-h1 {
+  font-size: 38px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: var(--ink-primary);
+}
+
+.step-sub {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+/* ==========================================================================
+ 5. Shared buttons and liquid-glass controls
+ ========================================================================== */
+.btn-obsidian {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 32px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: var(--obsidian);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow:
+    0 14px 28px -8px rgba(20, 20, 19, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  cursor: pointer;
+  transition: all 0.22s var(--ease-out);
+}
+
+.btn-obsidian:hover:not(:disabled) {
+  background: var(--obsidian-hover);
+  transform: translateY(-1px);
+}
+
+.btn-obsidian:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.btn-obsidian:disabled {
+  background: rgba(20, 20, 19, 0.14);
+  color: var(--ink-muted);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.btn-glass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 24px;
+  border-radius: 14px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow);
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.22s var(--ease-out);
+}
+
+.btn-glass:hover:not(:disabled) {
+  background: var(--glass-bg-hover);
+  transform: translateY(-1px);
+}
+
+.btn-glass:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 8px;
+}
+
+/* ==========================================================================
+ Step 1: minimal landing screen (title + one short subtitle + primary button)
+ ========================================================================== */
+.hero-minimal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 20px;
+}
+
+.hero-subtitle {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--ink-secondary);
+}
+
+.hero-title {
+  font-size: clamp(56px, 8vw, 88px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  color: var(--ink-primary);
+}
+
+.hero-cta-wrap {
+  margin-top: 20px;
+}
+
+/* ==========================================================================
+ Step 2: MIDI import (four states)
+ ========================================================================== */
+.note-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  font-size: 14px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.note-banner strong {
+  color: var(--ink-primary);
+}
+
+.sample-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sample-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+/* The two settings buttons sit in rows of the same kind, so they should be the same
+   size; the Open and Sound-on buttons are not, and the difference read as
+   misalignment. */
+#btnToggleSound,
+#btnOpenRepo {
+  min-width: 78px;
+  justify-content: center;
+}
+
+.scroll-hint {
+  height: 28px;
+  margin-right: 8px;
+  white-space: nowrap;
+}
+
+.scroll-hint[hidden] {
+  display: none;
+}
+
+#previewZoom {
+  width: clamp(70px, 10vw, 120px);
+  accent-color: var(--accent);
+}
+
+.pill-tag {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: all 0.2s var(--ease-out);
+}
+
+.pill-tag:hover {
+  background: var(--glass-bg-hover);
+  transform: translateY(-1px);
+}
+
+.pill-tag.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink-primary);
+}
+
+.drop-area {
+  height: 220px;
+  border-radius: 20px;
+  border: 1.5px dashed rgba(20, 20, 19, 0.24);
+  background: rgba(255, 255, 255, 0.42);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  cursor: pointer;
+  transition: all 0.25s var(--ease-out);
+}
+
+.drop-area:hover,
+.drop-area.dragover {
+  background: rgba(255, 255, 255, 0.68);
+  border-color: var(--accent);
+}
+
+.drop-area.dragover {
+  border-style: solid;
+  box-shadow: 0 10px 30px rgba(20, 20, 19, 0.08);
+  transform: translateY(-1px);
+}
+
+#step-2.dragover .step-inner {
+  outline: 2px dashed var(--accent);
+  outline-offset: 12px;
+  border-radius: 24px;
+}
+
+.drop-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.drop-hint {
+  position: relative;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* A round question mark instead of three paragraphs in the drop zone: the format
+   details only matter to the one person who is unsure, and everyone else reads them
+   as noise. */
+.help-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(20, 20, 19, 0.28);
+  background: transparent;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.help-dot:hover,
+.help-dot[aria-expanded='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Floats above the card instead of taking part in the layout: the drop zone is a
+   centred 220px box, so an in-flow panel pushed the title and the hint up out of it
+   and left them showing through the panel. */
+.help-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  width: 520px;
+  max-width: 74vw;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  background: #fdfcf8;
+  box-shadow: 0 16px 40px rgba(20, 20, 19, 0.18);
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-secondary);
+}
+
+.help-pop p {
+  margin: 0;
+}
+
+.help-pop p + p {
+  margin-top: 8px;
+}
+
+.error-tech {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+.error-tech summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.error-tech pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  max-height: 160px;
+  overflow: auto;
+  border-radius: 10px;
+  background: rgba(20, 20, 19, 0.06);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.state-box {
+  padding: 28px;
+  border-radius: 20px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.state-box.error-box {
+  background: var(--danger-bg);
+  border-color: rgba(201, 59, 43, 0.3);
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+.stat-card {
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stat-k {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.stat-v {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+/* ==========================================================================
+ Step 3: track selection
+ ========================================================================== */
+.track-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-radius: 14px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+}
+
+.preset-notice.warning-notice {
+  background: #fff4df;
+  border-color: #e5c795;
+  color: #793e14;
+}
+#btnChangeFile,
+.check-box {
+  flex-shrink: 0;
+}
+#midiFileTitle,
+#doneFileSub {
+  overflow-wrap: anywhere;
+}
+.track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 4px;
+}
+
+.track-item {
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  cursor: pointer;
+  transition: all 0.2s var(--ease-out);
+}
+
+.track-item:hover {
+  background: var(--glass-bg-hover);
+}
+
+.track-item.checked {
+  background: rgba(255, 255, 255, 0.82);
+  border-color: var(--accent);
+}
+
+.track-item.unchecked {
+  opacity: 0.55;
+}
+
+.track-item-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.track-item-left > div:last-child {
+  min-width: 0;
+}
+
+.check-box {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(20, 20, 19, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: #ffffff;
+}
+
+.track-item.checked .check-box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.track-name {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  overflow-wrap: anywhere;
+}
+
+.track-meta {
+  font-size: 13px;
+  color: var(--ink-secondary);
+  margin-top: 2px;
+}
+
+/* ==========================================================================
+ Step 4: configuration (fold groups)
+ ========================================================================== */
+.preset-notice {
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--success-bg);
+  border: 1px solid rgba(46, 111, 64, 0.25);
+  color: var(--success);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/*
+  The recommendation surfaces - the lead track on the selection step and the routing
+  summary on the configuration step - share one shape: a heading with a state badge,
+  one line of reasoning, then the control. They were a checkbox and a squeezed flex
+  row; the row had no min-width, so its label collapsed to one character per line and
+  the select (width 100% from .input-clean) pushed out past the card.
+*/
+.smart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px 20px;
+  border-radius: 16px;
+  background: rgba(255, 252, 244, 0.86);
+  border: 1px solid rgba(20, 20, 19, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.smart-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.smart-title {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink-primary);
+}
+
+.smart-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: rgba(20, 20, 19, 0.07);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background-color 0.2s var(--ease-out);
+}
+
+.smart-badge[data-state='auto'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.smart-badge[data-state='error'] {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.smart-note {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  white-space: pre-line;
+}
+
+/* The one limitation the interface has to keep saying out loud. */
+.smart-foot {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-muted);
+}
+
+/* The picker is a list, not a <select>: every row can carry the instrument, the
+   track's own name and a warning tag, which an option cannot. Rows are ordered by
+   how loud the track is, so the first one is the recommendation. */
+.lead-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 244px;
+  overflow-y: auto;
+}
+
+.lead-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.lead-row:hover {
+  border-color: rgba(20, 20, 19, 0.3);
+}
+
+.lead-row.selected {
+  border-color: var(--accent);
+  background: rgba(52, 120, 246, 0.08);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* Drums can still be picked, but the row says what it is. */
+.lead-row.is-dim .lead-row-name {
+  color: var(--ink-secondary);
+}
+
+.lead-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+.lead-row-tag {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.smart-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.smart-apply {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+.smart-result {
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 700px) {
+  .smart-card {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .screen-step.active .step-inner {
+    animation: step-enter 240ms var(--ease-out);
+  }
+
+  .track-item,
+  .fold-card,
+  .issue,
+  .stat-card {
+    transition:
+      transform 160ms var(--ease-out),
+      border-color 160ms var(--ease-out),
+      background-color 160ms var(--ease-out);
+  }
+
+  .track-item:hover,
+  .fold-card:hover {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes step-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.fold-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/*
+  A hairline in ink, not white: a 1px white border on the cream background renders at
+  100% DPI as a broken, dashed-looking line, which is what the fold cards looked like.
+*/
+.fold-card {
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.5);
+  border: 1px solid rgba(20, 20, 19, 0.09);
+  box-shadow: 0 10px 24px -20px rgba(20, 20, 19, 0.55);
+  overflow: hidden;
+}
+
+.fold-card.open .fold-trigger {
+  border-bottom: 1px solid rgba(20, 20, 19, 0.06);
+}
+
+/* The chevron says which way the card will move; animating it with the panel keeps
+   the two in step instead of the panel opening under a static arrow. */
+.fold-trigger svg {
+  transition: transform 190ms cubic-bezier(0.2, 0.7, 0.3, 1);
+  color: var(--ink-muted);
+  flex: none;
+}
+.fold-card.open .fold-trigger svg {
+  transform: rotate(180deg);
+}
+
+.fold-trigger {
+  width: 100%;
+  padding: 16px 20px;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fold-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+/* Accent is reserved for state badges; four accent-coloured summaries in a row read
+   as four warnings. */
+.fold-val {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  margin-top: 3px;
+  line-height: 1.4;
+}
+
+.fold-content {
+  display: none;
+  padding: 0 20px 18px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+/* Generation cannot report progress, so the bar is indeterminate rather than a made-up percentage. */
+.progress-bar-track.indeterminate .progress-bar-fill {
+  width: 35%;
+  animation: mb-sweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes mb-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-bar-track.indeterminate .progress-bar-fill {
+    width: 100%;
+    animation: none;
+    opacity: 0.55;
+  }
+}
+
+.fold-card.open .fold-content {
+  display: grid;
+}
+
+.opt-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  background: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+}
+
+.opt-box.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.opt-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  display: block;
+}
+
+.opt-desc {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  margin-top: 3px;
+  display: block;
+}
+
+.layout-options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.layout-options .opt-box {
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  align-content: start;
+  min-width: 0;
+}
+
+.layout-demo-caption {
+  grid-column: 1 / -1;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  margin: 0;
+}
+
+.layout-demo-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 8px 0;
+  border-radius: 7px;
+}
+
+/* Lane sharing sits on top of the merge choice rather than beside it: it composes with
+   every merge mode, so it is a switch on its own full-width row, not a fourth box. */
+.switch-card {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 13px 16px;
+  border-radius: 13px;
+  border: 1px solid rgba(20, 20, 19, 0.12);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+/* Cards that step aside (a forced merge, a single track, command playback) set the
+   hidden attribute. Every one of them sets its own display, which would otherwise win
+   over the attribute, so the rule lives here once instead of per card. */
+[hidden] {
+  display: none !important;
+}
+
+.switch-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.switch-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.switch-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+/* A switched-on control that cannot act has to say why, or the row reads as broken. */
+.switch-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}
+
+.switch-hint[hidden] {
+  display: none;
+}
+
+.switch-side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+.switch-threshold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.input-tiny {
+  width: 64px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 13px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.switch-threshold .input-tiny:disabled {
+  opacity: 0.5;
+}
+
+.switch-track {
+  position: relative;
+  width: 46px;
+  height: 26px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 20, 19, 0.16);
+  background: rgba(20, 20, 19, 0.1);
+  cursor: pointer;
+  transition:
+    background 0.18s var(--ease-out),
+    border-color 0.18s var(--ease-out);
+}
+
+.switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(20, 20, 19, 0.28);
+  transition: transform 0.18s var(--ease-out);
+}
+
+.switch-track[aria-checked='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.switch-track[aria-checked='true'] .switch-knob {
+  transform: translateX(20px);
+}
+
+.switch-track:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-track,
+  .switch-knob {
+    transition: none;
+  }
+}
+
+/* ==========================================================================
+ Step 5: export location
+ ========================================================================== */
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.path-card {
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.2s var(--ease-out);
+}
+
+.path-card.selected {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: var(--accent);
+}
+
+.input-clean {
+  width: 100%;
+  height: 50px;
+  padding: 0 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(20, 20, 19, 0.16);
+  background: rgba(255, 255, 255, 0.78);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+/* ==========================================================================
+ Step 7: generation progress
+ ========================================================================== */
+.progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px 0;
+}
+
+.progress-huge {
+  font-size: 72px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--ink-primary);
+}
+
+.progress-bar-track {
+  width: 100%;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(20, 20, 19, 0.08);
+  overflow: hidden;
+  padding: 2px;
+}
+
+.progress-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ink-primary) 0%, var(--accent) 100%);
+  transition: width 0.15s linear;
+}
+
+/* ==========================================================================
+ 6. Settings modal in the top-right corner (Minimalist Settings Drawer/Modal)
+ ========================================================================== */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(20, 20, 19, 0.2);
+  backdrop-filter: blur(8px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  /* A short window scrolls the dialog instead of pushing its buttons off screen. */
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.modal-backdrop.open {
+  display: flex;
+}
+
+.settings-dialog {
+  width: 460px;
+  max-width: 92vw;
+  /* Same as .step-inner: centred by auto margins, scrolling when too tall. */
+  margin: auto;
+  padding: 28px 32px;
+  border-radius: 24px;
+  background: rgba(245, 244, 239, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow: 0 28px 60px rgba(20, 20, 19, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.07);
+}
+
+/* The repository row is the long one: without a shrinkable text column the button
+   was pushed past the dialog's padding and clipped. */
+.setting-row > div {
+  min-width: 0;
+}
+
+.setting-row > :last-child {
+  flex: 0 0 auto;
+}
+
+#aboutRepo {
+  overflow-wrap: anywhere;
+}
+
+/* ==========================================================================
+ 7. Dashed 'state switcher' in the bottom-right corner (Corner Dashed-Border State Switcher)
+ ========================================================================== */
+.state-switcher {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 80;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px dashed rgba(20, 20, 19, 0.28);
+  background: rgba(245, 244, 239, 0.85);
+  backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sw-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sw-chip {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(20, 20, 19, 0.14);
+  background: rgba(255, 255, 255, 0.75);
+  color: var(--ink-primary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sw-chip:hover {
+  border-color: var(--accent);
+  background: #ffffff;
+}
+
+.sw-chip.active {
+  background: var(--ink-primary);
+  color: #ffffff;
+  border-color: var(--ink-primary);
+}
+
+/* Toast. */
+.status-toast {
+  position: fixed;
+  top: 64px;
+  right: 24px;
+  max-width: min(440px, calc(100% - 48px));
+  overflow-wrap: anywhere;
+  transform: translateY(-12px);
+  z-index: 120;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: var(--obsidian);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.25s var(--ease-out);
+}
+
+.status-toast.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (max-width: 640px) {
+  .screen-step {
+    padding: 24px 20px 88px;
+  }
+  .step-h1 {
+    font-size: 28px;
+  }
+  .grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .grid-3,
+  .fold-card.open .fold-content {
+    grid-template-columns: 1fr;
+  }
+}
+/* ==========================================================================
+ Step 6: issue list and redstone wiring preview
+ ========================================================================== */
+.issue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* What each source track became; reference, not a problem. */
+.assignment-table {
+  grid-column: 1 / -1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+}
+.assignment-row {
+  display: grid;
+  grid-template-columns: 52px 1.2fr 56px 1.4fr;
+  gap: 8px;
+  align-items: baseline;
+  padding: 5px 0;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.06);
+}
+.assignment-row.head {
+  font-weight: 700;
+  color: var(--ink-secondary);
+  border-bottom-color: rgba(20, 20, 19, 0.14);
+}
+.assignment-row span:last-child {
+  color: var(--ink-secondary);
+}
+.assignment-empty {
+  color: var(--ink-muted);
+  padding: 6px 0;
+}
+
+/* Group heading; the actionable group is accented, the rest stay grey. */
+.issue-group {
+  margin: 8px 0 -2px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+.issue-group[data-severity='warn'] {
+  color: var(--accent);
+}
+
+/* Notices that do not affect the build stay grey: they must not compete for attention. */
+.issue[data-severity='info'] {
+  border-left-color: rgba(20, 20, 19, 0.14);
+  background: rgba(255, 255, 255, 0.45);
+}
+.issue[data-severity='info'] .issue-title {
+  color: var(--ink-secondary);
+}
+.issue[data-severity='info'] .issue-detail {
+  color: var(--ink-muted);
+}
+
+.issue {
+  display: flex;
+  gap: 14px;
+  padding: 15px 17px;
+  border: 1px solid var(--glass-line);
+  border-left: 3px solid var(--ink-muted);
+  border-radius: 14px;
+  background: var(--glass-bg);
+}
+
+.issue[data-severity='error'] {
+  border-left-color: var(--danger);
+}
+.issue[data-severity='warn'] {
+  border-left-color: var(--accent);
+}
+.issue[data-severity='ok'] {
+  border-left-color: var(--success);
+  background: var(--success-bg);
+}
+
+.issue-body {
+  flex: 1;
+  min-width: 0;
+}
+.issue-title {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+.issue[data-severity='error'] .issue-title {
+  color: var(--danger);
+}
+.issue[data-severity='warn'] .issue-title {
+  color: var(--accent);
+}
+.issue[data-severity='ok'] .issue-title {
+  color: var(--success);
+}
+.issue-detail {
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+.issue-actions {
+  margin-top: 11px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.preview-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.preview-chips:empty {
+  display: none;
+}
+.preview-chips .pill-tag {
+  height: 26px;
+  font-size: 12px;
+}
+
+.preview-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.preview-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+.preview-subtitle {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+.preview-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.preview-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.zoom-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--glass-line);
+  border-radius: 10px;
+  background: var(--glass-bg);
+}
+.zoom-label {
+  min-width: 46px;
+  text-align: center;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+.icon-button {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-primary);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+.icon-button:hover {
+  background: rgba(20, 20, 19, 0.06);
+}
+
+.canvaswrap {
+  touch-action: none;
+  /*
+    Use the available height instead of merely meeting the 240px floor. Tracks are
+    spaced by 2 * chord rows + 2, which a chord-heavy song stretches wide (30 cells
+    at dMax 14); too short a canvas then shows one track at a time and finding
+    another means dragging.
+  */
+  height: min(58vh, 520px);
+  min-height: 240px;
+  /* The canvas is the viewport, so it never scrolls itself; panning happens in JS. */
+  overflow: hidden;
+  cursor: grab;
+  padding: 13px;
+  border: 1px solid var(--glass-line);
+  border-radius: 16px;
+  background: #eef0f1;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+.canvaswrap:active {
+  cursor: grabbing;
+}
+.canvas-stage {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+#canvas {
+  display: block;
+  border-radius: 5px;
+}
+
+.preview-scroll {
+  position: relative;
+  height: 12px;
+  margin: 2px 2px 0;
+  border-radius: 999px;
+  background: rgba(20, 20, 19, 0.06);
+  cursor: pointer;
+  touch-action: none;
+}
+.preview-scroll[hidden] {
+  display: none;
+}
+.preview-scroll i {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  border-radius: 999px;
+  background: rgba(20, 20, 19, 0.24);
+  transition: background-color 0.18s var(--ease-out);
+}
+.preview-scroll:hover i,
+.preview-scroll[data-dragging='true'] i {
+  background: rgba(20, 20, 19, 0.42);
+}
+
+.preview-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.preview-footer .hint {
+  flex: 1;
+  min-width: 200px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+.legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 13px;
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.legend-note {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+.preview-stats {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+/* ==========================================================================
+ Scrollbars: thin, no track, visible on hover. The default square grey scrollbar does not fit this interface.
+ ========================================================================== */
+/* Only the ::-webkit- rules are set. Setting `scrollbar-width` as well makes Chromium
+   use its standard scrollbar and ignore the pseudo-elements below, which is why some
+   surfaces kept the default grey bar. */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  background-color: rgba(20, 20, 19, 0.2);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(20, 20, 19, 0.36);
+}
+
+/* ==========================================================================
+ Motion: selecting a track and opening a fold used to switch instantly, which felt stiff.
+ ========================================================================== */
+@keyframes check-pop {
+  0% {
+    transform: scale(0.84);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.track-item {
+  transition:
+    background-color 0.2s var(--ease-out),
+    border-color 0.2s var(--ease-out);
+}
+.track-item .check-box {
+  transition:
+    background-color 0.18s var(--ease-out),
+    border-color 0.18s var(--ease-out);
+}
+.track-item[data-pop='true'] .check-box {
+  animation: check-pop 0.24s var(--ease-out);
+}
+
+.fold-trigger svg {
+  transition: transform 0.24s var(--ease-out);
+}
+.fold-card.open .fold-trigger svg {
+  transform: rotate(180deg);
+}
+
+/* ==========================================================================
+ Developer mode: opt-in diagnostics drawer
+ ========================================================================== */
+/* Step 4 readout: the layout behind the options, only while dev mode is on. */
+.dev-measure {
+  display: none;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px dashed rgba(20, 20, 19, 0.22);
+  background: rgba(20, 20, 19, 0.04);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-primary);
+  word-break: break-word;
+}
+
+body.dev-on .dev-measure {
+  display: block;
+}
+
+.dev-pill {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 86;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 20, 19, 0.24);
+  background: rgba(20, 20, 19, 0.86);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.dev-dock {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 87;
+  width: min(520px, calc(100vw - 32px));
+  height: min(70vh, 640px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  border: 1px solid rgba(20, 20, 19, 0.14);
+  background: rgba(250, 249, 245, 0.98);
+  box-shadow: 0 24px 60px rgba(20, 20, 19, 0.22);
+  overflow: hidden;
+}
+
+.dev-dock[hidden] {
+  display: none;
+}
+
+.dev-dock-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.08);
+}
+
+.dev-title {
+  margin-right: auto;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.dev-mini {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.dev-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(20, 20, 19, 0.08);
+}
+
+.dev-tab {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dev-tab:hover {
+  background: rgba(20, 20, 19, 0.05);
+}
+
+.dev-tab.active {
+  background: var(--ink-primary);
+  color: #ffffff;
+}
+
+.dev-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  background: #fbfaf6;
+}
+
+.dev-pre {
+  margin: 0;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ink-primary);
+  user-select: text;
+}
+
+.dev-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid rgba(20, 20, 19, 0.08);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.dev-foot .dev-mini {
+  height: 24px;
+  font-size: 11.5px;
+}
+
+.dev-hint {
+  margin-left: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .track-item[data-pop='true'] .check-box {
+    animation: none;
+  }
+}

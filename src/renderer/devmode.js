@@ -135,7 +135,7 @@ function render() {
   }
   output.textContent = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
   const status = byId('devStatus');
-  if (status) status.textContent = `${logs.length} 条日志`;
+  if (status && !flashActive) status.textContent = `${logs.length} 条日志`;
 }
 
 function syncTabs() {
@@ -145,12 +145,15 @@ function syncTabs() {
 }
 
 let flashTimer = null;
+let flashActive = false;
 function flash(text) {
   const status = byId('devStatus');
   if (!status) return;
+  flashActive = true;
   status.textContent = text;
   clearTimeout(flashTimer);
   flashTimer = setTimeout(() => {
+    flashActive = false;
     status.textContent = `${logs.length} 条日志`;
   }, 2600);
 }
@@ -196,8 +199,8 @@ async function runAction(name) {
     flash(`失败：${error?.message || error}`);
     return;
   }
-  flash('完成');
   render();
+  flash('完成');
 }
 
 export function setDevOpen(next) {

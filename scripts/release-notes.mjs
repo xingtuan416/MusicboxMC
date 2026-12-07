@@ -24,7 +24,7 @@ const changelog = readFileSync(resolve('docs/CHANGELOG.md'), 'utf8');
 const knownIssues = readFileSync(resolve('docs/known-issues.md'), 'utf8');
 
 const changes = section(changelog, `## [${version}]`, /\n## \[/);
-const changesBody = changes.replace(/^[^\n]*\n+/, '').trim();
+const changesBody = changes.replace(/^(?:[-–]\s*)?\d{4}-\d{2}-\d{2}\s*(?:\r?\n|$)/, '').trim();
 const limitationsSection = section(knownIssues, '## 产品与游戏内已知限制', /\n## 后续处理建议/);
 
 /**

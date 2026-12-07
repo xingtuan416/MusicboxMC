@@ -133,12 +133,12 @@ function layoutOf(result: ReturnType<typeof generate>['result']): string {
 }
 
 /** The options a hand-picked run needs to reproduce the router's chosen merge. */
-function manualOptions(mode: string): GenerateOptions {
+function manualOptions(mode: string, laneSharing: boolean): GenerateOptions {
   switch (mode) {
     case 'share':
       return { laneSharing: true };
     case 'same':
-      return { laneSharing: true, mergeSameInstrument: true };
+      return { laneSharing, mergeSameInstrument: true };
     case 'force':
       return { forceMergeSameInstrument: true };
     default:
@@ -148,7 +148,7 @@ function manualOptions(mode: string): GenerateOptions {
 
 /**
  * Build a fixture for one case and run it. `narrow` is the checked-in 16-track song: it is
- * inside the compact radius, so the router leaves it unmerged and only the preset matters.
+ * inside the compact radius, so its merge choice depends on whether sharing is enabled.
  */
 function withSong<T>(kind: 'chords' | 'staggered' | 'narrow', run: (path: string) => T): T {
   if (kind === 'narrow') return run(resolve('test/fixtures/happy-birthday-16.mid'));
@@ -188,11 +188,11 @@ describe('smart routing is only an option preset', () => {
               expect(info).not.toBeNull();
               // Pinned so these cases cannot quietly stop covering a merge: the wide songs
               // share the lanes when sharing is on and merge by instrument when it is off,
-              // and the narrow song is left alone.
-              const expected = song.kind === 'narrow' ? 'off' : laneSharing ? 'share' : 'same';
+              // and the narrow song keeps its separate lanes when sharing is off.
+              const expected = laneSharing ? 'share' : song.kind === 'narrow' ? 'off' : 'same';
               expect(info!.mergeMode).toBe(expected);
               const manual = generate(path, {
-                ...manualOptions(info!.mergeMode),
+                ...manualOptions(info!.mergeMode, laneSharing),
                 dMax,
                 laneRide: true,
                 instrumentMode: info!.instrumentMode,
@@ -221,7 +221,7 @@ describe('smart routing is only an option preset', () => {
       const smartMeasure = measureLayout(input, { ...options, smartSelection: true });
       const manualMeasure = measureLayout(input, {
         ...options,
-        ...manualOptions(info.mergeMode),
+        ...manualOptions(info.mergeMode, options.laneSharing),
         instrumentMode: info.instrumentMode,
       });
       expect(smartMeasure.trackCount).toBe(smart.result.stats.outputTrackCount);

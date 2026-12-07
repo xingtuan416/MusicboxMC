@@ -65,12 +65,10 @@ what it generates.
 2. **Adjust.** Most songs need nothing changed. The settings that matter are `dMax`
    — how wide one chord column may be — and what to do with notes outside the
    covered range.
-3. **Check, then generate.** After choosing the destination and filename in the system Save As dialog, the app runs the generator once
-   without writing anything, lists what it found on the **check results** step, and
-   draws the **redstone wiring** view: one row per Z row, one column per X cell, time
-   running to the right. It is a **viewport**, not the whole drawing — drag or scroll
-   to pan, at a fixed, readable cell size. When it looks right, **generate** writes
-   the file.
+3. **Check, then generate.** Open **Check results** to preview the wiring and review warnings.
+   The X and Z rulers use schematic coordinates. Drag or hold Shift while scrolling to pan,
+   and use the zoom slider to adjust cell size. When you click **Generate** without a selected
+   location, the system Save As dialog asks where to write the file.
 
    ![The redstone wiring view](images/preview.png)
 
@@ -85,15 +83,11 @@ by hand.
 
 ## What it does
 
-**Inline main line.** Repeaters and note blocks share one line instead of sitting
-on separate wiring layers, so there is no redundant dust and less to mis-align. A
-note block must have air directly above it to sound, which is why everything has to
-share a single layer.
-
-**Chords that fit.** Up to three notes fire from one repeater: the inline note block
-lights its immediate neighbours, one hop, with no extra dust or repeaters. From four
-notes up the chord switches to branch rows, each with its own repeater, so the whole
-chord still fires on a single redstone tick.
+**Two redstone layouts.** Select the lateral layout or the default
+smooth-stone conveyor in the configuration step. The lateral layout fits dense
+chords into a shorter run along X and uses more space across the tracks. The
+conveyor shares one timing repeater among all notes in a chord, trading that
+width for a longer run along X.
 
 **Tracks that stay together.** A sparse track and a dense one consume different
 numbers of cells per beat. Left alone they drift hundreds of cells apart and the
@@ -148,8 +142,8 @@ The interface has two modes:
 - **Native instruments**: every track follows its MIDI instrument across its own two
   octaves; a piano track uses harp, **F#3–F#5**.
 
-On the percussion channel, detection uses the drum note number and then the track
-name. Other channels use GM program → track name → harp. The track step displays
+The percussion channel maps all 47 GM 1 drum keys by note number and uses the track
+name for keys outside that range. Other channels use GM program → track name → harp. The track step displays
 the result for each track.
 
 A companion resource pack replaces the five extended-mode sound events with piano

@@ -14,6 +14,8 @@ export interface SpeedRow {
  * so the actual duration = track duration / factor.
  */
 export function speedTable(durationSec: number, presets: number[], baseTps: number = BASE_TPS): SpeedRow[] {
+  if (!Number.isFinite(baseTps) || baseTps <= 0 || !Number.isFinite(durationSec) || durationSec < 0)
+    return [];
   return presets
     .map((factor) => {
       const tickRate = baseTps * factor;
@@ -23,13 +25,14 @@ export function speedTable(durationSec: number, presets: number[], baseTps: numb
         durationSec: durationSec * (baseTps / tickRate),
       };
     })
-    .filter(({ tickRate }) => tickRate >= 1 && tickRate <= 10_000);
+    .filter(({ factor, tickRate }) => factor > 0 && tickRate >= 1 && tickRate <= 10_000);
 }
 
 /** Format as mm:ss.s */
 export function formatDuration(seconds: number): string {
-  const tenths = Math.round(seconds * 10);
+  const tenths = Math.round(Math.abs(seconds) * 10);
+  const negative = seconds < 0 && tenths > 0;
   const m = Math.floor(tenths / 600);
   const s = (tenths % 600) / 10;
-  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+  return `${negative ? '-' : ''}${m}:${s.toFixed(1).padStart(4, '0')}`;
 }

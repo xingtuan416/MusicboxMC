@@ -1,15 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { validateForcedTrack } from '../src/core/layout/forcedValidation';
 import { layout } from '../src/core/layout/index';
 import { songOfSpecs } from './helpers/song';
-
-/**
- * Chord rows must be adjacent.
- *
- * Minecraft does not retrigger a note block that is also lit by its neighbour, so
- * there is no reason to leave a blank row between simultaneous notes. Three notes
- * need only the inline note's repeater; the two neighbours are conducted. Four or
- * more get one repeater per row, all with the same delay.
- */
 
 function forced(notes: number[]) {
   return layout(songOfSpecs([{ notes: notes.map((midi) => ({ tick: 0, midi })) }]), {
@@ -35,20 +27,23 @@ describe('chord rows in the forced single spine', () => {
     expect(repeaters).toBe(1);
   });
 
-  it('gives every row of a four-note chord a repeater, with no blank row', () => {
-    const result = forced([60, 64, 67, 69]);
-    const rows = noteRows(result);
-    expect(rows).toHaveLength(4);
-    for (let i = 1; i < rows.length; i += 1) expect(rows[i]! - rows[i - 1]!).toBe(1);
-    const repeaters = result.tracks[0]!.placements.filter((p) => p.block === 'minecraft:repeater').length;
-    expect(repeaters).toBe(4);
+  it('detects a break in the elevated dust before exporting a forced conveyor', () => {
+    const result = forced([60, 61, 62, 63, 64, 65]);
+    const track = result.tracks[0]!;
+    const dust = track.placements.filter((p) => p.pos.y === 2 && p.block === 'minecraft:redstone_wire');
+    expect(dust).toHaveLength(3);
+    track.placements = track.placements.filter((p) => p !== dust[1]);
+    expect(() => validateForcedTrack(track, 1, [result.placed[0]!.actual])).toThrow();
   });
 
-  it('keeps a twenty-note chord on twenty adjacent rows', () => {
-    const notes = Array.from({ length: 20 }, (_, i) => 48 + i);
-    const result = forced(notes);
-    const rows = noteRows(result);
-    expect(rows).toHaveLength(20);
-    for (let i = 1; i < rows.length; i += 1) expect(rows[i]! - rows[i - 1]!).toBe(1);
+  it.each([4, 5, 6, 20, 27])('places %i notes along one powered stone spine', (count) => {
+    const result = forced(Array.from({ length: count }, (_, i) => 48 + i));
+    const track = result.tracks[0]!;
+    expect(new Set(noteRows(result))).toEqual(new Set([track.zBase - 1, track.zBase + 1]));
+    expect(track.placements.filter((p) => p.block === 'minecraft:repeater')).toHaveLength(1);
+    expect(
+      track.placements.filter((p) => p.block === 'minecraft:smooth_stone' && p.pos.y === 1),
+    ).toHaveLength(Math.ceil(count / 2));
+    expect(track.taps[0]!.notes).toHaveLength(count);
   });
 });

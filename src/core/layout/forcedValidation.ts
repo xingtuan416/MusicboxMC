@@ -17,9 +17,9 @@ const DIRECTIONS = [
 ] as const;
 
 /**
- * Audit the forced mode's planar dust/repeater/solid-feed topology from one input.
+ * Audit the forced mode's dust/repeater/solid-feed topology from one input.
  * Dust has zero modeled delay, repeaters renew strength after their configured
- * delay, and solid feed blocks only conduct a direct repeater output. This is a
+ * delay, and dust on a smooth-stone spine powers its support and adjacent notes. This is a
  * rising-edge graph check, not a full Minecraft update-order or pulse simulator.
  * Throws on unreachable/early notes, coordinate collisions, locking, or missing supports.
  *
@@ -35,13 +35,14 @@ export function validateForcedTrack(
   circuitY: number,
   expectedTicks: number[],
 ): ForcedValidation {
-  const key = (x: number, z: number): string => `${x},${z}`;
+  const key = (x: number, z: number, y = circuitY): string => `${x},${y},${z}`;
   const byPos = new Map<string, BlockPlacement>();
   const supports = new Set<string>();
   for (const block of track.placements) {
-    const k = key(block.pos.x, block.pos.z);
-    if (block.pos.y === circuitY - 1 && block.block !== 'minecraft:air') supports.add(k);
-    if (block.pos.y !== circuitY) continue;
+    const k = key(block.pos.x, block.pos.z, block.pos.y);
+    if (block.pos.y === circuitY - 1 && block.block !== 'minecraft:air')
+      supports.add(key(block.pos.x, block.pos.z));
+    if (block.pos.y < circuitY) continue;
     if (byPos.has(k)) throw coreError('FORCED_VALIDATION_BLOCK_OVERLAP', { position: k });
     byPos.set(k, block);
   }
@@ -52,7 +53,13 @@ export function validateForcedTrack(
     for (const note of tap.notes) expected.set(key(note.notePos.x, note.notePos.z), expectedTicks[i]!);
   });
   for (const [k, block] of byPos) {
-    if (!supports.has(k)) throw coreError('FORCED_VALIDATION_MISSING_SUPPORT', { position: k });
+    const supported =
+      block.pos.y === circuitY
+        ? supports.has(k)
+        : block.pos.y === circuitY + 1 &&
+          block.block === 'minecraft:redstone_wire' &&
+          byPos.get(key(block.pos.x, block.pos.z))?.block === 'minecraft:smooth_stone';
+    if (!supported) throw coreError('FORCED_VALIDATION_MISSING_SUPPORT', { position: k });
     if (block.block === 'minecraft:note_block' && !expected.has(k)) {
       throw coreError('FORCED_VALIDATION_UNREGISTERED_NOTE', { position: k });
     }
@@ -75,24 +82,36 @@ export function validateForcedTrack(
     block: BlockPlacement;
     tick: number;
     strength: number;
+    conducts: boolean;
   }
   const queue: Signal[] = [];
   const arrivals = new Map<string, { tick: number; strength: number }>();
-  const emit = (block: BlockPlacement | undefined, tick: number, strength: number): void => {
+  const conductedAt = new Map<string, number>();
+  const emit = (
+    block: BlockPlacement | undefined,
+    tick: number,
+    strength: number,
+    conducts = false,
+  ): void => {
     if (!block || strength < 1) return;
-    const k = key(block.pos.x, block.pos.z);
+    const k = key(block.pos.x, block.pos.z, block.pos.y);
     const previous = arrivals.get(k);
-    if (previous && (previous.tick < tick || (previous.tick === tick && previous.strength >= strength)))
-      return;
-    arrivals.set(k, { tick, strength });
-    queue.push({ block, tick, strength });
+    const earlier =
+      !previous || tick < previous.tick || (tick === previous.tick && strength > previous.strength);
+    if (earlier) arrivals.set(k, { tick, strength });
+    if (block.block === 'minecraft:note_block') {
+      if (!conducts || tick >= (conductedAt.get(k) ?? Infinity)) return;
+      conductedAt.set(k, tick);
+    } else if (!earlier) return;
+    queue.push({ block, tick, strength, conducts });
   };
   const source = byPos.get(key(0, track.zBase));
   if (source?.block !== 'minecraft:redstone_wire') throw coreError('FORCED_VALIDATION_NO_ENTRY');
   emit(source, 0, WIRE_STRENGTH);
   for (let head = 0; head < queue.length; head++) {
     const signal = queue[head]!;
-    const { block, tick, strength } = signal;
+    const { block, tick, strength, conducts } = signal;
+    if (block.block === 'minecraft:note_block' && !conducts) continue;
     // A powered note block conducts one hop, exactly like the ordinary layout's
     // inline note: it lights the adjacent note blocks and the dust that continues the
     // main line. Treating it as a sink made every inline note break reachability.
@@ -100,21 +119,29 @@ export function validateForcedTrack(
       block.block === 'minecraft:repeater'
         ? DIRECTIONS.find((dir) => dir.opposite === block.props?.facing)
         : undefined;
+    const { x, y, z } = block.pos;
+    if (block.block === 'minecraft:smooth_stone' && conducts) {
+      emit(byPos.get(key(x, z, y + 1)), tick, WIRE_STRENGTH);
+    }
+    if (block.block === 'minecraft:redstone_wire' && y === circuitY + 1) {
+      emit(byPos.get(key(x, z)), tick, strength);
+    }
     for (const dir of output ? [output] : DIRECTIONS) {
-      const neighbor = byPos.get(key(block.pos.x + dir.dx, block.pos.z + dir.dz));
+      const neighbor = byPos.get(key(x + dir.dx, z + dir.dz, y));
       if (!neighbor) continue;
+      if (block.block === 'minecraft:redstone_wire' && block.props?.[dir.name] === 'none') continue;
       if (neighbor.block === 'minecraft:redstone_wire') {
         if (block.block === 'minecraft:redstone_wire') {
-          if (block.props?.[dir.name] === 'none' || neighbor.props?.[dir.opposite] === 'none') continue;
+          if (neighbor.props?.[dir.opposite] === 'none') continue;
           emit(neighbor, tick, strength - 1);
-        } else emit(neighbor, tick, WIRE_STRENGTH);
+        } else if (block.block !== 'minecraft:smooth_stone' || conducts) emit(neighbor, tick, WIRE_STRENGTH);
       } else if (neighbor.block === 'minecraft:repeater') {
         if (neighbor.props?.facing !== dir.opposite) continue;
         emit(neighbor, tick + Number(neighbor.props.delay) * GAME_TICKS_PER_REDSTONE_TICK, WIRE_STRENGTH);
-      } else if (neighbor.block === 'minecraft:stone') {
-        if (output) emit(neighbor, tick, WIRE_STRENGTH);
+      } else if (neighbor.block === 'minecraft:stone' || neighbor.block === 'minecraft:smooth_stone') {
+        if (output) emit(neighbor, tick, WIRE_STRENGTH, true);
       } else if (neighbor.block === 'minecraft:note_block') {
-        emit(neighbor, tick, WIRE_STRENGTH);
+        emit(neighbor, tick, WIRE_STRENGTH, output !== undefined);
       }
     }
   }

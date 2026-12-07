@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyze } from '../src/main/analyze';
-import { layout } from '../src/core/layout';
-import { assignTracks } from '../src/core/palette/assignment';
 import { numericRange } from '../src/core/numericRange';
+import { chooseOctaveOffset } from '../src/core/palette/instrumentPitch';
 import { songOfSpecs } from './helpers/song';
 
 /**
@@ -26,13 +25,8 @@ describe('very long tracks do not overflow the call stack', () => {
     expect(result.tracks[0]!.maxTick).toBe(LONG_TRACK_NOTES - 1);
   });
 
-  it('checks a fixed-instrument pitch span with 200,000 notes', () => {
-    const assignments = Object.fromEntries(
-      assignTracks(longTrack, 'native').map((item) => [item.trackIndex, item]),
-    );
-    const result = layout(longTrack, { assignments, outOfRange: 'drop' });
-    expect(result.tracks.every((track) => track.placements.length === 0)).toBe(true);
-    expect(result.placed).toHaveLength(0);
+  it('finds a fixed-instrument octave fit with 200,000 notes', () => {
+    expect(chooseOctaveOffset(longTrack.tracks[0]!.notes, 'flute').outside).toBe(0);
   });
 
   it('scans bounds without a variadic call', () => {

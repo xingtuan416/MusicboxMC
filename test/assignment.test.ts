@@ -78,7 +78,7 @@ describe('extended mode', () => {
 
   it('keeps channel-9 tracks as mixed percussion', () => {
     const assignment = assignTrack(track({ notes: [], percussion: true, name: 'Drum kit' }), 'extended');
-    expect(assignment.voicing).toEqual({ kind: 'drums' });
+    expect(assignment.voicing).toEqual({ kind: 'drums', extended: true });
   });
 });
 

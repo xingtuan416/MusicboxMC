@@ -322,6 +322,10 @@ describe('generator audit regressions', () => {
     expect([59.94, 59.97, 119.97].map(formatDuration)).toEqual(['0:59.9', '1:00.0', '2:00.0']);
   });
 
+  it('only shows a minus sign when the rounded duration is nonzero', () => {
+    expect([-0.01, -0.05].map(formatDuration)).toEqual(['0:00.0', '-0:00.1']);
+  });
+
   it('rejects an invalid dMax before calculating lane coordinates', () => {
     expect(() => layout(song([{ tick: 0, midi: 60 }]), { config: { dMax: NaN } })).toThrow('dMax');
   });

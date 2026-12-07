@@ -132,7 +132,7 @@ export function buildCommandPlayback(
   const clock = commandChainPosition(0);
   const power: Vec3 = { x: clock.x - 1, y: clock.y, z: clock.z };
   const start: Vec3 = { x: 0, y: 1, z: 0 };
-  const stop: Vec3 = { x: 8, y: 1, z: 0 };
+  const stop: Vec3 = { x: 8, y: 1, z: 1 };
 
   const commands = buildPlaybackChain(objective, storage, voices);
   commands[commands.length - 1] =

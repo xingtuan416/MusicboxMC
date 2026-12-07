@@ -72,7 +72,7 @@ export function buildBootstrap(objective: string, storage: string, frames: numbe
   let bytes = EMPTY_FRAME_LIST_BYTES;
   for (const frame of frames) {
     const frameBytes = JSON.stringify(frame).length + 1;
-    if (bytes + frameBytes > COMMAND_CHUNK_BUDGET_BYTES) {
+    if (chunk.length > 0 && bytes + frameBytes > COMMAND_CHUNK_BUDGET_BYTES) {
       chunks.push(chunk);
       chunk = [];
       bytes = EMPTY_FRAME_LIST_BYTES;

@@ -35,7 +35,7 @@ const WARN_TEXT = {
     `命令播放器含 ${w.commandBlocks} 个命令方块，超过安全参考值 ${w.limit}：粘贴与加载会明显变慢，` +
     `命令链每刻的遍历步数也随之增加。建议先排除不必要的音轨或缩短曲目再生成。`,
   POLYPHONY_EXCEEDED: (w) =>
-    `tick ${w.tick}：量化音群 ${w.n} 个音，超过单列容量 ${w.limit}，溢出音符另行处理`,
+    `tick ${w.tick}：量化音群 ${w.n} 个音，超过单轨同刻容量 ${w.limit}，溢出音符另行处理`,
   FORCE_MERGE_LEAD_IN: (w) =>
     `强制合并：全曲统一启动等待 ${w.ticks} 游戏刻，峰值 ${w.peakNotes} 音；曲内相对时序不变`,
   FANOUT_EXPANDED: (w) =>
@@ -71,7 +71,7 @@ const WARN_TEXT = {
     `${ctx.label(w.trackIndex)} 跨度 ${w.span} 个半音，超过${instrumentName(w.instrument)}的 24 个半音；` +
     `${w.outside} 个音会单独移调。`,
   DRUM_NOTES_DROPPED: (w, ctx) =>
-    `${ctx.label(w.trackIndex)} 有 ${w.count} 个打击乐音符无法对应到底鼓/军鼓/踩镲，已跳过。`,
+    `${ctx.label(w.trackIndex)} 有 ${w.count} 个打击乐音符不在 GM 1 鼓音表（35–81）内且轨名未指定乐器，已跳过。`,
 };
 
 /** "竖琴音域 F#3–F#5" or "电路音域 F#1–F#7", depending on the track. */
@@ -101,7 +101,7 @@ const WARN_TITLE = {
   COMMAND_PLAYBACK_REQUIREMENTS: '命令播放的额外要求',
   COMMAND_SOUND_PRESSURE: '声音数量接近客户端上限',
   COMMAND_STRUCTURE_SIZE: '命令方块数量偏多',
-  POLYPHONY_EXCEEDED: '和弦超出单列容量',
+  POLYPHONY_EXCEEDED: '和弦超出单轨同刻容量',
   FORCE_MERGE_LEAD_IN: '合并音轨带来的统一延迟',
   FANOUT_EXPANDED: '和弦使用多级分支',
   STARTUP_LEAD_IN: '全曲统一延后',
@@ -117,8 +117,10 @@ const WARN_TITLE = {
   DRUM_NOTES_DROPPED: '打击乐音符被跳过',
 };
 
-function warnSeverity(code) {
+/** @param {{ code: string; action?: string }} warning */
+function warnSeverity({ code, action }) {
   if (
+    (code === 'OUT_OF_RANGE' && action === 'drop') ||
     code === 'TRACK_SPLIT' ||
     code === 'POLYPHONY_EXCEEDED' ||
     code === 'SPATIAL_DRIFT' ||
@@ -146,7 +148,14 @@ function locateWarning(result, warning) {
   if (Number.isFinite(warning.x) && Number.isFinite(warning.z)) {
     return { x: warning.x, z: warning.z };
   }
-  const groups = (result?.placed || []).filter((group) => group.trackIndex === warning.trackIndex);
+  const rows = new Set(
+    (result?.previewLanes ?? [])
+      .filter((lane) => lane.sourceIndices?.includes(warning.trackIndex))
+      .map((lane) => lane.z),
+  );
+  const groups = (result?.placed || []).filter(
+    (group) => group.trackIndex === warning.trackIndex || rows.has(group.zBase),
+  );
   if (groups.length === 0 || !Number.isFinite(warning.tick)) return null;
   let best = groups[0];
   for (const group of groups) {
@@ -158,7 +167,7 @@ function locateWarning(result, warning) {
 /** Name the track a warning is about, falling back to its index. */
 function trackLabel(result, index) {
   const track = (result?.tracks || []).find((t) => t.index === index);
-  return track && track.name ? `轨${index}「${track.name}」` : `轨${index}`;
+  return track && track.name ? `轨${index + 1}「${track.name}」` : `轨${index + 1}`;
 }
 
 /** The context every warning text needs: a range, a track name, a readable time. */

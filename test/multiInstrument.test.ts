@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { Midi } from '@tonejs/midi';
 import { describe, expect, it } from 'vitest';
 import { buildCommandPlayback } from '../src/core/command';
 import { collectEvents } from '../src/core/command/schedule';
@@ -6,6 +7,7 @@ import { DEFAULT_LAYOUT_CONFIG, layout } from '../src/core/layout/index';
 import { validateForcedTrack } from '../src/core/layout/forcedValidation';
 import { sliceRegions } from '../src/core/layout/regions';
 import { parseLitematic } from '../src/core/litematic/build';
+import { TagType } from '../src/core/nbt/tag';
 import { parseMidi } from '../src/core/midi/parse';
 import { assignTracks, voicingMap, type TrackAssignment } from '../src/core/palette/assignment';
 import { INSTRUMENTS } from '../src/core/palette/instruments';
@@ -239,6 +241,59 @@ describe('command playback', () => {
     expect(compiled.info.instruments).toHaveLength(16);
     expect(compiled.info.chainLength).toBeLessThan(65536);
   });
+});
+
+it('retains a full GM kit and the pitch of a timpani part in both playback backends', () => {
+  const midi = new Midi();
+  const violin = midi.addTrack();
+  violin.instrument.number = 40;
+  violin.addNote({ midi: 67, time: 0, duration: 0.2 });
+  const timpani = midi.addTrack();
+  timpani.channel = 1;
+  timpani.instrument.number = 47;
+  [36, 41, 43].forEach((pitch, index) => {
+    timpani.addNote({ midi: pitch, time: index * 0.4, duration: 0.2 });
+  });
+  const drums = midi.addTrack();
+  drums.channel = 9;
+  for (let key = 35; key <= 81; key++) {
+    drums.addNote({ midi: key, time: (key - 35) * 0.4, duration: 0.2 });
+  }
+  const song = parseMidi(midi.toArray());
+  const violinIndex = song.tracks.find((track) => track.program === 40)!.index;
+  const timpaniIndex = song.tracks.find((track) => track.program === 47)!.index;
+
+  for (const mode of ['native', 'extended'] as const) {
+    const assignments = assignTracks(song, mode);
+    const redstone = layout(song, { assignments: byTrack(assignments) });
+    const command = buildCommandPlayback(song, { assignments: voicingMap(assignments) });
+    const timpaniNotes = redstone.tracks
+      .filter((track) => track.trackIndex === timpaniIndex)
+      .flatMap((track) => track.placements)
+      .filter((placement) => placement.block === 'minecraft:note_block')
+      .map((placement) => placement.props?.note);
+
+    const timpaniSound = mode === 'native' ? 'bass' : 'didgeridoo';
+    const timpaniCommands = command.region.tileEntities!.flatMap((entity) => {
+      const tag = entity.value.get('Command');
+      const sound = `playsound minecraft:block.note_block.${timpaniSound} `;
+      return tag?.type === TagType.String && tag.value.includes(sound) ? [tag.value.split(' ').at(-1)] : [];
+    });
+
+    expect(timpaniNotes).toEqual(['6', '11', '13']);
+    expect(new Set(timpaniCommands)).toEqual(new Set(['0.70710678', '0.94387431', '1.05946309']));
+    expect(redstone.trackInstruments.find((track) => track.trackIndex === violinIndex)?.effective).toBe(
+      'bit',
+    );
+    expect(countNoteBlocks(redstone).total).toBe(51);
+    expect(command.info.playedNotes).toBe(51);
+    expect(command.info.instruments).toEqual(
+      expect.arrayContaining(['basedrum', 'snare', 'hat', 'cow_bell']),
+    );
+    expect([...redstone.warnings, ...command.warnings].map((warning) => warning.code)).not.toContain(
+      'DRUM_NOTES_DROPPED',
+    );
+  }
 });
 
 describe('excluded tracks', () => {

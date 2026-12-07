@@ -16,21 +16,28 @@ export const COMMAND_CHAIN_EDGE = 32;
 
 /** Number of cells in one layer. */
 const CELLS_PER_LAYER = COMMAND_CHAIN_EDGE * COMMAND_CHAIN_EDGE;
+// Leave a free row in front of the Stop button at Z=2.
+const PLAYBACK_START_Z = 4;
 
 /**
- * Position of the n-th command block: a serpentine that snakes along X, steps one
- * row in Z, and drops onto the next layer at the end of each one.
+ * The serpentine snakes along X, steps one row in Z, and rises to the next layer.
  */
-export function commandChainPosition(index: number): Vec3 {
+function chainCell(index: number): Vec3 {
   const layer = Math.floor(index / CELLS_PER_LAYER);
   let local = index % CELLS_PER_LAYER;
   if (layer % 2) local = CELLS_PER_LAYER - 1 - local;
   const row = Math.floor(local / COMMAND_CHAIN_EDGE);
   return {
     x: row % 2 ? COMMAND_CHAIN_EDGE - 1 - (local % COMMAND_CHAIN_EDGE) : local % COMMAND_CHAIN_EDGE,
-    y: layer + 1,
-    z: row + 3,
+    y: layer,
+    z: row,
   };
+}
+
+/** Position of the n-th playback command block. */
+export function commandChainPosition(index: number): Vec3 {
+  const cell = chainCell(index);
+  return { x: cell.x, y: cell.y + 1, z: cell.z + PLAYBACK_START_Z };
 }
 
 /** The facing a command block needs so its chain points at the next one. */
@@ -66,7 +73,7 @@ function commandEntity(pos: Vec3, command: string, automatic: boolean, name: str
   });
 }
 
-/** A labelled run of command blocks, laid out along +X. */
+/** A labelled run of command blocks. */
 export interface Control {
   pos: Vec3;
   label: string;
@@ -79,7 +86,7 @@ export interface PlayerLayout {
   /** Origin of the region, in chain coordinates. */
   min: Vec3;
   size: Vec3;
-  /** Final position of the stop control, pushed clear of the bootstrap chain. */
+  /** Position of the stop control. */
   stop: Vec3;
 }
 
@@ -87,7 +94,7 @@ export interface PlayerLayout {
  * Lay out the playback chain plus the Start and Stop controls.
  *
  * `controls[0]` is the Start control and its command list is the bootstrap chain,
- * whose length decides where the Stop control has to sit.
+ * which occupies the opposite side of the controls from the playback chain.
  */
 export function buildPlayer(options: { commands: string[]; controls: Control[]; power: Vec3 }): PlayerLayout {
   const { commands, controls, power } = options;
@@ -122,38 +129,40 @@ export function buildPlayer(options: { commands: string[]; controls: Control[]; 
     );
   });
 
-  // The Stop control has to sit clear of the bootstrap chain, whose length is only
-  // known now.
-  stop.pos.x = start.commands.length + 3;
-
   for (const control of controls) {
     const isStart = control === start;
+    const origin = control.pos;
+    const position = (index: number): Vec3 => {
+      if (!isStart) return { ...origin, x: origin.x + index };
+      const cell = chainCell(index);
+      return { x: origin.x + cell.x, y: origin.y + cell.y, z: origin.z - cell.z };
+    };
     if (isStart) {
-      control.commands[2] = `setblock ${relativePosition({ ...control.pos, x: control.pos.x + 2 }, power)} air`;
+      control.commands[2] = `setblock ${relativePosition(position(2), power)} air`;
     }
     const powerIndex = isStart ? control.commands.length - 1 : 1;
-    const powerPos = { ...control.pos, x: control.pos.x + powerIndex };
     control.commands[powerIndex] =
-      `setblock ${relativePosition(powerPos, power)} ${isStart ? 'redstone_block' : 'air'}`;
+      `setblock ${relativePosition(position(powerIndex), power)} ${isStart ? 'redstone_block' : 'air'}`;
 
     control.commands.forEach((command, i) =>
       addCommand(
-        { ...control.pos, x: control.pos.x + i },
+        position(i),
         command,
         i === 0 ? 'minecraft:command_block' : 'minecraft:chain_command_block',
-        'east',
+        i + 1 < control.commands.length ? chainDirection(position(i), position(i + 1)) : 'up',
         control.label,
       ),
     );
 
-    put({ ...control.pos, z: control.pos.z - 1 }, 'minecraft:stone_button', {
+    put({ ...origin, z: origin.z + 1 }, 'minecraft:stone_button', {
       face: 'wall',
-      facing: 'north',
+      facing: 'south',
       powered: 'false',
     });
 
-    const signPos = { ...control.pos, y: 2 };
-    put(signPos, 'minecraft:oak_sign', { rotation: '8', waterlogged: 'false' });
+    const signPos = isStart ? { ...origin, x: origin.x - 1 } : { ...origin, y: origin.y + 1 };
+    if (isStart) put(signPos, 'minecraft:oak_wall_sign', { facing: 'west', waterlogged: 'false' });
+    else put(signPos, 'minecraft:oak_sign', { rotation: '0', waterlogged: 'false' });
     const signText = nbt.compound({
       messages: nbt.list(
         TagType.String,
@@ -180,11 +189,14 @@ export function buildPlayer(options: { commands: string[]; controls: Control[]; 
   put(power, 'minecraft:air', {});
 
   const min: Vec3 = { x: -1, y: 0, z: -1 };
-  const size: Vec3 = {
-    x: Math.max(COMMAND_CHAIN_EDGE + 1, stop.pos.x + stop.commands.length + 1),
-    y: Math.max(3, commandChainPosition(commands.length - 1).y + 1),
-    z: COMMAND_CHAIN_EDGE + 4,
-  };
+  const max: Vec3 = { x: COMMAND_CHAIN_EDGE - 1, y: 2, z: PLAYBACK_START_Z + COMMAND_CHAIN_EDGE - 1 };
+  for (const block of blocks) {
+    for (const axis of ['x', 'y', 'z'] as const) {
+      min[axis] = Math.min(min[axis], block[axis]);
+      max[axis] = Math.max(max[axis], block[axis]);
+    }
+  }
+  const size: Vec3 = { x: max.x - min.x + 1, y: max.y - min.y + 1, z: max.z - min.z + 1 };
 
   for (const block of blocks) {
     block.x -= min.x;

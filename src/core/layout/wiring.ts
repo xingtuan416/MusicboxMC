@@ -78,7 +78,7 @@ function shouldConnectTo(neighbour: BlockPlacement | undefined, direction: Horiz
 /**
  * Vanilla `RedStoneWireBlock.getConnectingSide`, minus its `RedstoneSide.UP`
  * branch. `UP` fires when dust climbs onto a block above the neighbour; this
- * generator keeps every dust block on one circuit layer, so it cannot occur.
+ * generator separates raised and ground-level dust runs with repeaters.
  */
 function sideFor(
   neighbour: BlockPlacement | undefined,
@@ -87,9 +87,7 @@ function sideFor(
 ): Side {
   if (shouldConnectTo(neighbour, direction)) return 'side';
   // The step-down case: dust also reaches a non-conducting neighbour whose own
-  // block below would connect. With every dust block on one layer and only solid
-  // supports underneath, this never fires here, but it is part of the rule and is
-  // cheap to keep faithful.
+  // block below would connect. Generated runs stay level until a repeater isolates the next stage.
   if (neighbour && !isRedstoneConductor(neighbour.block) && shouldConnectTo(belowNeighbour, null)) {
     return 'side';
   }

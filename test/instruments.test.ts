@@ -83,9 +83,20 @@ describe('General MIDI mapping', () => {
     expect(gmInstrument(128)).toBeNull();
     expect(gmInstrument(undefined)).toBeNull();
   });
+
+  it('assigns low pitched percussion to a voice with a MIDI range', () => {
+    expect(gmInstrument(47)).toBe('bass');
+    expect(gmInstrument(117)).toBe('bass');
+  });
 });
 
 describe('track-name aliases', () => {
+  it('approximates common orchestral parts without putting them in the piano palette', () => {
+    expect(instrumentFromName('小提琴')).toBe('bit');
+    expect(instrumentFromName('Tenor Saxophone')).toBe('bit');
+    expect(instrumentFromName('定音鼓')).toBe('bass');
+  });
+
   it('matches the longest, most specific alias first', () => {
     expect(instrumentFromName('Bass Drum - Stone')).toBe('basedrum');
     expect(instrumentFromName('Iron Xylophone - Iron Block')).toBe('iron_xylophone');
@@ -121,9 +132,20 @@ describe('channel-9 drum mapping', () => {
     expect(drumInstrument(46)).toBe('hat');
   });
 
-  it('falls back to the track name for a pitched cow bell', () => {
-    expect(drumInstrument(56, 'Cow Bell - Soul Sand')).toBe('cow_bell');
-    expect(drumInstrument(56, 'Drums')).toBeNull();
+  it('maps each GM percussion key without requiring a track name', () => {
+    for (let key = 35; key <= 81; key++)
+      expect(drumInstrument(key), `GM percussion key ${key}`).not.toBeNull();
+    expect(drumInstrument(37)).toBe('snare');
+    expect(drumInstrument(50)).toBe('basedrum');
+    expect(drumInstrument(51)).toBe('hat');
+    expect(drumInstrument(56, 'Drums')).toBe('cow_bell');
+    expect(drumInstrument(81)).toBe('chime');
+  });
+
+  it('uses track names as fallback for keys outside the GM drum range', () => {
+    expect(drumInstrument(82, 'Cow Bell - Soul Sand')).toBe('cow_bell');
+    expect(drumInstrument(82, 'Drums')).toBeNull();
+    expect(drumInstrument(34)).toBeNull();
   });
 });
 

@@ -88,6 +88,12 @@ function soundName(value) {
 
 export function inspectPack(entries) {
   const missing = REQUIRED_FILES.filter((name) => !entries.has(name));
+  const invalidSamples = REQUIRED_FILES.filter((name) => {
+    const sample = entries.get(name);
+    return (
+      name.endsWith('.ogg') && sample && (sample.length < 27 || sample.toString('ascii', 0, 4) !== 'OggS')
+    );
+  });
   const mcmeta = readJson(entries, 'pack.mcmeta');
   const sounds = readJson(entries, 'assets/minecraft/sounds.json');
   const unexpectedNoteBlockEvents = Object.keys(sounds).filter(
@@ -107,7 +113,16 @@ export function inspectPack(entries) {
   const packFormatIsInteger = Number.isInteger(packFormat);
   const supportedFormatsAreIntegers =
     supportedFormats === undefined ||
-    (Array.isArray(supportedFormats) && supportedFormats.every((value) => Number.isInteger(value)));
+    Number.isInteger(supportedFormats) ||
+    (Array.isArray(supportedFormats) &&
+      supportedFormats.length === 2 &&
+      supportedFormats.every(Number.isInteger) &&
+      supportedFormats[0] <= supportedFormats[1]) ||
+    (supportedFormats !== null &&
+      typeof supportedFormats === 'object' &&
+      Number.isInteger(supportedFormats.min_inclusive) &&
+      Number.isInteger(supportedFormats.max_inclusive) &&
+      supportedFormats.min_inclusive <= supportedFormats.max_inclusive);
 
   return {
     entryCount: entries.size,
@@ -123,11 +138,13 @@ export function inspectPack(entries) {
         : ['pack.supported_formats 含非整数；请按目标版本的 pack.mcmeta schema 修正']),
     ],
     missing,
+    invalidSamples,
     samples: sampleFiles,
     mappings,
     unexpectedNoteBlockEvents,
     complete:
       missing.length === 0 &&
+      invalidSamples.length === 0 &&
       unexpectedNoteBlockEvents.length === 0 &&
       packFormat === 22 &&
       Object.values(mappings).every((item) => item.ok) &&

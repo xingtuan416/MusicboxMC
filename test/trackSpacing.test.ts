@@ -32,7 +32,7 @@ describe('track Z spacing', () => {
   });
 
   it('reserves only the chord sides that are actually used', () => {
-    // Four notes use one row above and two below, not two on each side.
+    // Four notes fit in two pairs on the two sides of the spine.
     const result = layout(
       songOfSpecs([
         { notes: [60, 64, 67, 69].map((midi) => ({ tick: 0, midi })) },
@@ -41,9 +41,8 @@ describe('track Z spacing', () => {
     );
     const [first] = ranges(result);
     expect(first!.zBase).toBe(0);
-    // One row above, two below: the unused upper row is not reserved.
     expect(first!.min).toBe(-1);
-    expect(first!.max).toBe(2);
+    expect(first!.max).toBe(1);
     const ordered = ranges(result).sort((a, b) => a.min - b.min);
     expect(ordered[1]!.min - ordered[0]!.max - 1).toBe(1);
   });

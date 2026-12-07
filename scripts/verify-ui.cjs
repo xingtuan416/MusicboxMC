@@ -34,8 +34,7 @@ function buildSource(directory) {
   for (let i = 0; i < 8; i++) bass.addNote({ midi: 36 + (i % 4) * 2, time: i, duration: 0.9 });
 
   // One note far above the range, so the "needs attention" line has something real in it.
-  // Eight notes at once, so the layout has to use branch rows. That is what spreads the
-  // tracks apart in Z, and it is the case the preview has to stay navigable in.
+  // Eight simultaneous notes exercise the stone spine in the top-down preview.
   const high = midi.addTrack();
   high.name = 'Chords';
   high.instrument.name = 'celesta';
@@ -107,6 +106,9 @@ function buildSingleSource(directory) {
   const exported = generate(source, { baseTps: 40, dMax: 6, smartSelection: true }).result;
   if (!exported.success) throw new Error(exported.error);
   const exportFixture = { ...exported, outputPath: result.outputPath };
+  const lateral = generate(source, { dMax: 6, smartSelection: true, redstoneLayout: 'lateral' }).result;
+  if (!lateral.success) throw new Error(lateral.error);
+  const lateralFixture = { ...lateral, outputPath: result.outputPath };
 
   mkdirSync(resolve('out/ui-shots'), { recursive: true });
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
@@ -126,7 +128,7 @@ function buildSingleSource(directory) {
 
     await page.addInitScript(
       (payload) => {
-        const { fixture, single, layoutMeasure, slowerPlan, exportFixture } = payload;
+        const { fixture, single, layoutMeasure, slowerPlan, exportFixture, lateralFixture } = payload;
         window.__calls = [];
         // Which file the next import sees. Both fixtures go through the real generator,
         // so a switch is the same thing as the user picking the other file.
@@ -137,15 +139,22 @@ function buildSingleSource(directory) {
           onLog() {},
           chooseMidi: async () => window.__active.path,
           analyze: async (path) => {
+            if (window.__importError) throw new Error(window.__importError);
             if (!window.__holdImports) return window.__active;
             return new Promise((resolve) => {
               window.__holdImports[path] = resolve;
             });
           },
-          generate: async (_path, _options, output, id) => {
+          generate: async (_path, options, output, id) => {
+            window.__calls.push(`${output ? 'export' : 'check'} ${options.redstoneLayout}`);
+            if (options.redstoneLayout === 'lateral') return lateralFixture;
             if (output) {
               if (output !== 'ui-verification-token') throw new Error('missing Save As token');
-              if (!window.__holdExport) return exportFixture;
+              if (!window.__holdExport) {
+                return window.__exportPack
+                  ? { ...exportFixture, resourcePackRecommended: true }
+                  : exportFixture;
+              }
               window.__generationProgress(id, 'encode');
               return new Promise((_resolve, reject) => {
                 window.__cancelExport = reject;
@@ -225,7 +234,7 @@ function buildSingleSource(directory) {
           windowControl: async () => {},
         };
       },
-      { fixture: result, single, layoutMeasure, slowerPlan, exportFixture },
+      { fixture: result, single, layoutMeasure, slowerPlan, exportFixture, lateralFixture },
     );
 
     await page.goto(site.url);
@@ -317,7 +326,16 @@ function buildSingleSource(directory) {
       );
       delete window.__dropData;
     });
-    await page.waitForFunction(() => document.getElementById('importLoaded').style.display === 'flex');
+    await page
+      .waitForFunction(() => document.getElementById('importLoaded').style.display === 'flex', null, {
+        timeout: 10_000,
+      })
+      .catch(async (error) => {
+        throw new Error(
+          [...problems, await page.locator('#importErrTech').textContent()].filter(Boolean).join('\n'),
+          { cause: error },
+        );
+      });
     const stillHighlighted = await page
       .locator('#step-2')
       .evaluate((step) => step.classList.contains('dragover'));
@@ -345,6 +363,9 @@ function buildSingleSource(directory) {
       open: document.querySelector('#importError details.error-tech').open,
     }));
     if (!failure.detail.trim()) problems.push('the import error shows no explanation at all');
+    if (!failure.detail.includes('请选择 .mid 或 .midi 文件')) {
+      problems.push(`dropping a non-MIDI file fell back to generic text: ${failure.detail}`);
+    }
     if (/MHdr|MThd|Bad MIDI|TypeError|Error:/.test(failure.detail)) {
       problems.push(`the import error leaks library wording: ${failure.detail}`);
     }
@@ -527,11 +548,14 @@ function buildSingleSource(directory) {
       input.dispatchEvent(new Event('change'));
     });
     await page.waitForFunction(() => document.getElementById('smartBadge').textContent === '已应用');
-    if (!(await page.locator('#sumPitch').textContent()).includes('单列最多 29 音')) {
-      problems.push('redstone capacity does not include both sides and the inline note');
+    if (!(await page.locator('#sumPitch').textContent()).includes('每轨同刻最多 29 音')) {
+      problems.push('ordinary lane capacity summary does not report 29 simultaneous notes');
     }
 
     await page.locator('[data-fold="fold-pitch"]').click();
+    const capacityLabel = page.locator('label[for="dMaxInput"]');
+    await capacityLabel.scrollIntoViewIfNeeded();
+    await capacityLabel.screenshot({ path: resolve('out/ui-shots/4-conveyor-capacity.png') });
     const modeBoxes = await page.locator('[data-cfg-group="instrument"]').count();
     if (modeBoxes !== 2) problems.push(`expected two instrument modes, found ${modeBoxes}`);
     // The other mode, chosen by hand, must update the summary, flip the badge to manual and
@@ -851,17 +875,19 @@ function buildSingleSource(directory) {
     if ((await page.locator('#btnStartGen').textContent()).trim() !== '检查投影') {
       problems.push('step 5 promises to generate even though it only opens the check step');
     }
-    // Exporting needs somewhere to export to, so the button waits for a location.
-    if (!(await page.locator('#btnStartGen').isDisabled())) {
-      problems.push('step 5 lets the user generate before choosing a location');
-    }
+    // Checking works before a location is chosen. Canceling the Save As from the check
+    // page stays on that page without creating an output authorization.
+    await page.locator('#btnStartGen').click();
+    await page.locator('#btnGoGenerate').waitFor({ state: 'visible' });
+    await page.waitForFunction(() => !document.getElementById('btnGoGenerate').disabled);
     await page.evaluate(() => {
       window.__cancelSaveDialog = true;
     });
-    await page.locator('#btnChooseOutput').click();
-    if (!(await page.locator('#btnStartGen').isDisabled())) {
-      problems.push('cancelling Save As enabled export');
+    await page.locator('#btnGoGenerate').click();
+    if (!(await page.locator('#step-6').evaluate((step) => step.classList.contains('active')))) {
+      problems.push('cancelling Save As leaves the check page');
     }
+    await page.locator('#btnBackToExport').click();
     await page.evaluate(() => {
       window.__cancelSaveDialog = false;
     });
@@ -897,6 +923,18 @@ function buildSingleSource(directory) {
     });
 
     const canvasImage = () => page.locator('#canvas').evaluate((canvas) => canvas.toDataURL());
+    const canvasWidth = () => page.locator('#canvas').evaluate((canvas) => canvas.width);
+    const widthBeforeResize = await canvasWidth();
+    await page.setViewportSize({ width: 900, height: 650 });
+    await page.waitForFunction(
+      (width) => document.getElementById('canvas').width !== width,
+      widthBeforeResize,
+    );
+    await page.setViewportSize({ width: 1440, height: 940 });
+    await page.waitForFunction(
+      (width) => document.getElementById('canvas').width === width,
+      widthBeforeResize,
+    );
     for (const id of ['showGrid', 'showNotes']) {
       const original = await canvasImage();
       await page.locator('#' + id).uncheck();
@@ -950,15 +988,26 @@ function buildSingleSource(directory) {
     if (!canvas.width || !canvas.height) {
       problems.push(`the redstone preview never drew (${canvas.width}x${canvas.height})`);
     }
-    if (await page.locator('#previewZoomIn').count()) {
-      problems.push('a zoom control is back, but the preview is meant to be one fixed scale');
+    if (!(await page.locator('#previewZoom').isVisible())) {
+      problems.push('the preview zoom slider is missing');
+    } else {
+      await page.locator('#previewZoom').fill('16');
+      await page.locator('#previewZoom').dispatchEvent('input');
+      await page.waitForTimeout(120);
+      const zoomedHint = await page.evaluate(() => document.getElementById('previewHint').textContent);
+      if (!zoomedHint.includes('一格 16 px')) {
+        problems.push(`preview zoom slider did not redraw at 16 px: ${zoomedHint}`);
+      }
+      await page.locator('#previewZoom').fill('48');
+      await page.locator('#previewZoom').dispatchEvent('input');
+      await page.waitForTimeout(120);
     }
 
     // Panning replaced zooming, so the wheel has to move the drawing sideways. The hint
     // line carries the visible cell range, which is the cheapest proof that it moved.
     const panBefore = await page.evaluate(() => document.getElementById('previewHint').textContent);
     await page.locator('#canvasWrap').hover();
-    await page.mouse.wheel(0, 400);
+    await page.mouse.wheel(400, 0);
     await page.waitForTimeout(260);
     const panAfter = await page.evaluate(() => document.getElementById('previewHint').textContent);
     if (panBefore === panAfter) problems.push('the wheel did not pan the preview');
@@ -966,8 +1015,7 @@ function buildSingleSource(directory) {
     // Dragging has to move the picture by the distance dragged. The offset used to be
     // rounded to whole cells, so a drag shorter than half a cell moved nothing and the two
     // axes rounded separately, which is what made a diagonal drag look axis-locked.
-    // A short window is used for this: the fixture is twelve rows tall, and a viewport that
-    // already shows all twelve cannot pan vertically no matter how the drag is handled.
+    // At 48 px per cell the compact fixture extends beyond this short viewport on both axes.
     await page.setViewportSize({ width: 1180, height: 560 });
     await page.waitForTimeout(400);
     await page.locator('#canvasWrap').scrollIntoViewIfNeeded();
@@ -987,7 +1035,7 @@ function buildSingleSource(directory) {
     if (!(movedX > 0) || !(movedZ > 0)) {
       problems.push(`a diagonal drag moved (${movedX}, ${movedZ}); both axes have to follow`);
     }
-    if (Math.abs(movedX - 0.25) > 0.03) {
+    if (Math.abs(movedX - 7 / 48) > 0.03) {
       problems.push(`a 7 px drag moved ${movedX.toFixed(3)} cells; it has to follow the pointer`);
     }
 
@@ -1008,7 +1056,7 @@ function buildSingleSource(directory) {
     // And a jump far enough to leave the cached tiles does have to build the new ones,
     // otherwise the counter could be stuck at zero and prove nothing.
     await page.locator('#canvasWrap').hover();
-    await page.mouse.wheel(0, 900);
+    await page.mouse.wheel(900, 0);
     await page.waitForTimeout(240);
     const buildsJump = await page.evaluate(() => window.__preview.diagnostics().builds);
     if (buildsJump <= buildsAfter) {
@@ -1118,16 +1166,24 @@ function buildSingleSource(directory) {
       }
     }
 
-    const priorPackSaves = (await page.evaluate(() => window.__calls)).filter(
-      (call) => call === 'saveResourcePack',
-    ).length;
-    await page.getByRole('button', { name: '获取资源包', exact: true }).click();
-    const completionPackSaves = (await page.evaluate(() => window.__calls)).filter(
-      (call) => call === 'saveResourcePack',
-    ).length;
-    const packToast = await page.locator('#statusToast').textContent();
-    if (completionPackSaves !== priorPackSaves + 1 || !packToast.includes('资源包已保存')) {
-      problems.push('the completion page resource-pack button did not save and report the bundled pack');
+    const packButtonVisible = await page.locator('#btnGetResourcePack').isVisible();
+    if (packButtonVisible !== recommended) {
+      problems.push(
+        `completion resource-pack button visibility is ${packButtonVisible}, expected ${recommended}`,
+      );
+    }
+    if (recommended) {
+      const priorPackSaves = (await page.evaluate(() => window.__calls)).filter(
+        (call) => call === 'saveResourcePack',
+      ).length;
+      await page.getByRole('button', { name: '获取资源包', exact: true }).click();
+      const completionPackSaves = (await page.evaluate(() => window.__calls)).filter(
+        (call) => call === 'saveResourcePack',
+      ).length;
+      const packToast = await page.locator('#statusToast').textContent();
+      if (completionPackSaves !== priorPackSaves + 1 || !packToast.includes('资源包已保存')) {
+        problems.push('the completion page resource-pack button did not save and report the bundled pack');
+      }
     }
 
     // Developer mode: off by default, toggled from settings, and it must show the live
@@ -1144,7 +1200,12 @@ function buildSingleSource(directory) {
     }
     await page.locator('[data-dev-tab="result"]').click();
     const devResult = await page.locator('#devOutput').textContent();
-    if (!devResult.includes('"stats"')) problems.push('developer result tab is empty');
+    if (
+      !devResult.includes('"stats"') ||
+      !devResult.includes(`"tickCount": ${exportFixture.stats.tickCount}`)
+    ) {
+      problems.push('developer result tab did not update to the exported result');
+    }
     await page.locator('[data-dev-tab="log"]').click();
     const devLogText = await page.locator('#devOutput').textContent();
     if (!devLogText.includes('ipc')) problems.push('developer log has no IPC entries');
@@ -1195,14 +1256,52 @@ function buildSingleSource(directory) {
       problems.push('result page assignment table is hidden');
     }
 
+    await page.locator('#btnPrevStep').click();
+    if (!(await page.locator('#step-6').evaluate((step) => step.classList.contains('active')))) {
+      problems.push('back from completion opens the finished generation progress screen');
+    }
+    await page.waitForTimeout(150);
+    if ((await page.evaluate(() => document.getElementById('scrollHint')?.hidden)) !== true) {
+      problems.push('scroll hint reappeared when returning to an already-scrolled check screen');
+    }
+
+    // Also verify the extended-mode completion path: pack nudge appears once, the button is
+    // visible, saving triggers the toast, and the toast clears the narrow step label.
+    await page.evaluate(() => {
+      window.__exportPack = true;
+    });
+    await page.locator('#btnGoGenerate').click();
+    await page.waitForFunction(() => document.getElementById('step-8').classList.contains('active'), {
+      timeout: 60000,
+    });
+    await page.waitForTimeout(200);
+    if ((await page.locator('.modal-backdrop.open').count()) !== 1) {
+      problems.push('extended export did not show the resource-pack nudge');
+    } else {
+      await page.getByRole('button', { name: '以后再说' }).click();
+      await page.waitForTimeout(150);
+    }
+    if (!(await page.locator('#btnGetResourcePack').isVisible())) {
+      problems.push('extended export hid the completion resource-pack button');
+    }
+
     // A narrow pass, since a frameless window can be resized very small.
     await page.setViewportSize({ width: 900, height: 900 });
     await page.locator('#step-8').scrollIntoViewIfNeeded();
+    const priorPackSaves = (await page.evaluate(() => window.__calls)).filter(
+      (call) => call === 'saveResourcePack',
+    ).length;
     await page.getByRole('button', { name: '获取资源包', exact: true }).click();
     await page.waitForFunction(() => {
       const toast = document.querySelector('#statusToast.visible');
       return toast && getComputedStyle(toast).opacity === '1';
     });
+    const completionPackSaves = (await page.evaluate(() => window.__calls)).filter(
+      (call) => call === 'saveResourcePack',
+    ).length;
+    if (completionPackSaves !== priorPackSaves + 1) {
+      problems.push('extended completion resource-pack button did not save the bundled pack');
+    }
     const toastOverlapsLabel = await page.evaluate(() => {
       const toast = document.getElementById('statusToast').getBoundingClientRect();
       const labelText = document.createRange();
@@ -1217,14 +1316,78 @@ function buildSingleSource(directory) {
     });
     if (toastOverlapsLabel) problems.push('the download notification overlaps the completion step label');
     await shot('7-done-narrow');
-
-    await page.locator('#btnPrevStep').click();
-    if (!(await page.locator('#step-6').evaluate((step) => step.classList.contains('active')))) {
-      problems.push('back from completion opens the finished generation progress screen');
-    }
-    await completionStep.click();
-    await page.locator('#btnNextSong').click();
     await page.evaluate(() => {
+      delete window.__exportPack;
+    });
+
+    await page.locator('[data-target="4"]').click();
+    const layoutCard = page.locator('#fold-redstone-layout');
+    const layoutFold = layoutCard.locator('[data-fold]');
+    if ((await layoutFold.getAttribute('aria-expanded')) !== 'true') await layoutFold.click();
+    const lateralLayout = layoutCard.locator('[data-cfg-val="lateral"]');
+    const conveyorLayout = layoutCard.locator('[data-cfg-val="conveyor"]');
+    if ((await conveyorLayout.getAttribute('aria-pressed')) !== 'true') {
+      problems.push('the current redstone layout is not shown as selected');
+    }
+    for (const [choice, mode] of [
+      [lateralLayout, 'lateral'],
+      [conveyorLayout, 'conveyor'],
+    ]) {
+      const illustration = choice.locator('.layout-demo-image');
+      await illustration.evaluate((img) => img.decode());
+      if (
+        !(await illustration.isVisible()) ||
+        !(await illustration.getAttribute('src')).endsWith(`/${mode}.png`) ||
+        !(await illustration.getAttribute('alt'))?.trim()
+      ) {
+        problems.push(`the ${mode} option does not show its textured circuit illustration`);
+      }
+    }
+    await lateralLayout.focus();
+    await lateralLayout.press('Enter');
+    if ((await lateralLayout.getAttribute('aria-pressed')) !== 'true') {
+      problems.push('the lateral layout could not be selected from the keyboard');
+    }
+    await layoutCard.screenshot({ path: resolve('out/ui-shots/4-redstone-layout-narrow.png') });
+    const backendFold = page.locator('[data-fold="fold-backend"]');
+    if ((await backendFold.getAttribute('aria-expanded')) !== 'true') await backendFold.click();
+    await page.locator('[data-cfg-group="backend"][data-cfg-val="command"]').click();
+    if (await layoutCard.isVisible()) problems.push('command playback shows the redstone layout choice');
+    await page.locator('[data-cfg-group="backend"][data-cfg-val="redstone"]').click();
+    if ((await lateralLayout.getAttribute('aria-pressed')) !== 'true') {
+      problems.push('switching playback backends lost the redstone layout choice');
+    }
+    await page.locator('#step-4 [data-goto="5"]').click();
+    await page.locator('#btnStartGen').click();
+    await page.waitForFunction(() => window.__calls.includes('check lateral'));
+    await page.waitForFunction(async (width) => {
+      const { state } = await import('/state.js');
+      return state.checkedResult?.preview.size.z === width;
+    }, lateralFixture.preview.size.z);
+    await page.locator('#btnGoGenerate').click();
+    await page.waitForFunction(() => window.__calls.includes('export lateral'));
+    await page.waitForFunction(() => document.getElementById('step-8').classList.contains('active'));
+    const lateralBlocks = Number((await page.locator('#doneBlocks').textContent()).replace(/[^0-9]/g, ''));
+    if (lateralBlocks !== lateralFixture.regions.reduce((sum, region) => sum + region.blockCount, 0)) {
+      problems.push('the completion page did not show the selected lateral layout');
+    }
+
+    await page.locator('[data-target="2"]').click();
+    await page.evaluate(() => {
+      window.__importError = '解析失败：只支持 MIDI 格式 0 和 1。';
+    });
+    await page.locator('#btnChangeFile').click();
+    await page.locator('#importError').waitFor({ state: 'visible' });
+    if (!(await page.locator('#importErrDetail').textContent()).includes('只支持 MIDI 格式 0 和 1')) {
+      problems.push('import shows a generic error for an unsupported MIDI format');
+    }
+    for (const step of [6, 8]) {
+      if (!(await page.locator(`[data-target="${step}"]`).isDisabled())) {
+        problems.push(`failed import left step ${step} open for the previous song`);
+      }
+    }
+    await page.evaluate(() => {
+      delete window.__importError;
       window.__holdImports = {};
       window.__active = window.__main;
       document.getElementById('btnChangeFile').click();

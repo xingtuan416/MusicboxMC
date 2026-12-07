@@ -9,6 +9,18 @@ import { songOfTracks } from './helpers/song';
  * the interface reported 93 out-of-range notes for a song that had 60.
  */
 describe('range warnings count each source note once', () => {
+  it('counts each out-of-range and unmapped drum note once in a forced merge', () => {
+    const result = layout(songOfTracks([[{ tick: 0, midi: 10 }], [{ tick: 0, midi: 34 }]]), {
+      forceMergeSameInstrument: true,
+      assignments: {
+        1: { trackIndex: 1, native: 'drums', source: 'drum', voicing: { kind: 'drums' }, substituted: false },
+      },
+    });
+    expect(result.warnings.filter((warning) => warning.code === 'OUT_OF_RANGE')).toHaveLength(1);
+    expect(result.warnings.filter((warning) => warning.code === 'DRUM_NOTES_DROPPED')).toEqual([
+      { code: 'DRUM_NOTES_DROPPED', trackIndex: 1, count: 1 },
+    ]);
+  });
   it('does not report a note again when its chord overflows onto another lane', () => {
     const notes = Array.from({ length: 60 }, () => ({ tick: 0, midi: 10 }));
     const result = layout(songOfTracks([notes]));

@@ -14,9 +14,11 @@ export interface NumericRange {
 export function numericRange(values: Iterable<number>): NumericRange | null {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
+  let hasValue = false;
   for (const value of values) {
-    if (value < min) min = value;
-    if (value > max) max = value;
+    hasValue = true;
+    min = Math.min(min, value);
+    max = Math.max(max, value);
   }
-  return min === Number.POSITIVE_INFINITY ? null : { min, max };
+  return hasValue ? { min, max } : null;
 }

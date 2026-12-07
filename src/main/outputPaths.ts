@@ -24,6 +24,17 @@ const grants = new Map<string, SelectedOutput>();
 const INVALID_FILE_CHARS = /[<>:"/\\|?*]/;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 const MAX_FILE_NAME = 180;
+const MAX_SELECTED_FILE_NAME = 255;
+const UNSUPPORTED_LINK = new Set([
+  'EPERM',
+  'EACCES',
+  'ENOTSUP',
+  'EOPNOTSUPP',
+  'ENOSYS',
+  'EXDEV',
+  'EINVAL',
+  'UNKNOWN',
+]);
 
 export class OutputSelectionChanged extends Error {
   constructor() {
@@ -41,8 +52,8 @@ function destinationRevision(path: string): string | null {
 /** Authorize exactly the path returned by the native Save As dialog. */
 export function grantOutput(path: string): OutputGrant {
   const name = basename(path);
-  if (!isAbsolute(path) || normalizeFileName(name) !== name) {
-    throw new Error('请选择有效的 .litematic 文件名。');
+  if (!isAbsolute(path) || !validFileName(name, MAX_SELECTED_FILE_NAME)) {
+    throw new Error('请选择有效的投影文件名。');
   }
   const revision = destinationRevision(path);
   const token = randomUUID();
@@ -79,13 +90,42 @@ export function writeSelectedOutput(target: SelectedOutput, bytes: Uint8Array): 
 /** Add the litematic extension and reject anything that could escape the granted folder. */
 export function normalizeFileName(raw: string): string | null {
   let name = raw.trim();
-  if (!name || name.length > MAX_FILE_NAME) return null;
-  if (INVALID_FILE_CHARS.test(name) || name.endsWith('.') || name.endsWith(' ')) return null;
-  for (const char of name) if (char.charCodeAt(0) < 32) return null;
+  if (name.endsWith('.')) return null;
   if (!name.toLowerCase().endsWith('.litematic')) name = `${name}.litematic`;
-  const stem = name.slice(0, -'.litematic'.length);
-  if (!stem || stem === '.' || stem === '..' || WINDOWS_RESERVED.test(stem)) return null;
-  return name;
+  return validFileName(name, MAX_FILE_NAME) ? name : null;
+}
+
+function validFileName(name: string, limit: number): boolean {
+  if (name.length > limit || INVALID_FILE_CHARS.test(name) || /[. ]$/.test(name)) {
+    return false;
+  }
+  for (const char of name) if (char.charCodeAt(0) < 32) return false;
+  return (
+    name.trim().length > 0 && !WINDOWS_RESERVED.test(name.trimStart()) && name.toLowerCase() !== '.litematic'
+  );
+}
+
+function removeTemporaryFile(file: string): void {
+  try {
+    rmSync(file, { force: true });
+  } catch {
+    // A scanner can briefly lock the staging file after the export has succeeded.
+  }
+}
+
+function writeExclusive(file: string, bytes: Uint8Array): void {
+  const fd = openSync(file, 'wx');
+  try {
+    try {
+      writeFileSync(fd, bytes);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch (error) {
+    removeTemporaryFile(file);
+    throw error;
+  }
 }
 
 /** Publish a complete file. An unconfirmed write must fail if another writer wins the name. */
@@ -96,18 +136,20 @@ export function writeSchematic(
   beforePublish?: () => void,
 ): void {
   const temp = join(dirname(file), '.' + randomUUID() + '.litematic.tmp');
-  const fd = openSync(temp, 'wx');
+  writeExclusive(temp, bytes);
   try {
-    try {
-      writeFileSync(fd, bytes);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
     beforePublish?.();
-    if (replace) renameSync(temp, file);
-    else linkSync(temp, file);
+    if (replace) {
+      renameSync(temp, file);
+    } else {
+      try {
+        linkSync(temp, file);
+      } catch (error) {
+        if (!UNSUPPORTED_LINK.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
+        writeExclusive(file, bytes);
+      }
+    }
   } finally {
-    rmSync(temp, { force: true });
+    removeTemporaryFile(temp);
   }
 }

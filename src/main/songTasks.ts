@@ -32,7 +32,19 @@ interface Task {
   reject: (error: Error) => void;
   dispose: () => void;
   progress?: (stage: GenerationStage) => void;
+  timeout?: NodeJS.Timeout;
 }
+
+const BACKGROUND_TASKS: ReadonlySet<keyof Results> = new Set(['analyze', 'plan', 'measure']);
+const LAYOUT_TASKS = ['plan', 'measure'] as const;
+const REPLACED_TASKS: Record<keyof Results, readonly (keyof Results)[]> = {
+  analyze: ['analyze', ...LAYOUT_TASKS],
+  plan: LAYOUT_TASKS,
+  measure: ['measure'],
+  check: LAYOUT_TASKS,
+  export: LAYOUT_TASKS,
+};
+const BACKGROUND_TASK_TIMEOUT_MS = 60_000;
 
 /** One worker owns the most recent prepared layout. Requests run serially to bound memory. */
 export class SongTasks {
@@ -64,11 +76,26 @@ export class SongTasks {
         request: { kind, path, options, sourceRevision },
         resolve: (value) => resolve(value as Results[K]),
         reject,
-        dispose: () => signal?.removeEventListener('abort', abort),
+        dispose: () => {
+          signal?.removeEventListener('abort', abort);
+          clearTimeout(task.timeout);
+        },
         progress,
       };
       signal?.addEventListener('abort', abort, { once: true });
+      const replaced = REPLACED_TASKS[kind];
+      const superseded = new Error('已使用较新的请求。');
+      this.pending = this.pending.filter((entry) => {
+        if (!replaced.includes(entry.request.kind)) return true;
+        entry.dispose();
+        entry.reject(superseded);
+        return false;
+      });
       this.pending.push(task);
+      if (this.active && replaced.includes(this.active.request.kind)) {
+        this.failWorker(superseded);
+        return;
+      }
       this.startNext();
     });
   }
@@ -90,6 +117,13 @@ export class SongTasks {
     try {
       this.worker ??= this.createWorker();
       this.worker.postMessage(this.active.request);
+      if (BACKGROUND_TASKS.has(this.active.request.kind)) {
+        this.active.timeout = setTimeout(
+          () => this.failWorker(new Error('后台计算超过 60 秒，请减少音轨或分段后重试。')),
+          BACKGROUND_TASK_TIMEOUT_MS,
+        );
+        this.active.timeout.unref();
+      }
     } catch (error) {
       this.failWorker(error instanceof Error ? error : new Error(String(error)));
     }

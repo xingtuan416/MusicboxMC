@@ -1,7 +1,17 @@
-import { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, shell } from 'electron';
-import { basename, dirname, join, resolve } from 'node:path';
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  dialog,
+  ipcMain,
+  net,
+  protocol,
+  shell,
+  type IpcMainInvokeEvent,
+} from 'electron';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { copyFileSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { allowedExternalUrl } from './externalLink';
 import type { GenerateOptions, GenerationStage } from './types';
 import { SongTasks } from './songTasks';
@@ -44,6 +54,7 @@ if (userDataOverride) {
  * i.e. __dirname = <root>/dist/src/main, so a single ".." goes back to <root>/dist/src.
  */
 const RENDERER_DIR = join(__dirname, '..', 'renderer');
+const RENDERER_URL = 'app://musicbox/index.html';
 const ASSETS_DIR = join(__dirname, '..', 'assets');
 
 /**
@@ -95,12 +106,19 @@ protocol.registerSchemesAsPrivileged([
 
 /** Serve the renderer directory over `app://`, refusing anything outside it. */
 function serveRenderer(): void {
-  protocol.handle('app', (request) => {
-    const target = resolveRendererPath(RENDERER_DIR, new URL(request.url).pathname);
+  protocol.handle('app', async (request) => {
+    const url = new URL(request.url);
+    const target = url.host === 'musicbox' ? resolveRendererPath(RENDERER_DIR, url.pathname) : null;
     if (target === null) {
       return new Response('forbidden', { status: 403 });
     }
-    return net.fetch(pathToFileURL(target).toString());
+    const response = await net.fetch(pathToFileURL(target).toString());
+    const headers = new Headers(response.headers);
+    headers.set(
+      'Content-Security-Policy',
+      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    );
+    return new Response(response.body, { status: response.status, headers });
   });
 }
 
@@ -111,7 +129,7 @@ const generationJobs = new Map<number, { id?: number; controller: AbortControlle
 app.on('before-quit', () => songTasks.close());
 
 function logToRenderer(line: string): void {
-  win?.webContents.send('app:log', line);
+  if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('app:log', line);
 }
 
 function createWindow(): void {
@@ -136,7 +154,9 @@ function createWindow(): void {
   });
 
   const senderId = win.webContents.id;
-  win.loadURL('app://musicbox/index.html');
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  void win.loadURL(RENDERER_URL);
 
   win.on('closed', () => {
     generationJobs.get(senderId)?.controller.abort();
@@ -154,9 +174,42 @@ function assertFile(path: unknown): string {
   return absolute;
 }
 
+function localShellPath(path: unknown): path is string {
+  return typeof path === 'string' && isAbsolute(path) && !/^[\\/]{2}/.test(path);
+}
+
 function registerIpc(): void {
-  ipcMain.handle('dialog:choose-midi', async () => {
-    const res = await dialog.showOpenDialog(win ?? undefined!, {
+  const savedPaths = new Set<string>();
+  const rememberSavedPath = (path: string): void => {
+    savedPaths.add(path);
+    if (savedPaths.size > 64) savedPaths.delete(savedPaths.values().next().value!);
+  };
+  const isSavedLocalFile = (path: unknown): path is string =>
+    localShellPath(path) &&
+    savedPaths.has(path) &&
+    lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
+
+  const handle = <Args extends unknown[], Result>(
+    channel: string,
+    listener: (event: IpcMainInvokeEvent, ...args: Args) => Result,
+  ): void => {
+    ipcMain.handle(channel, (event, ...args: Args) => {
+      if (
+        !win ||
+        win.isDestroyed() ||
+        event.sender !== win.webContents ||
+        event.senderFrame !== event.sender.mainFrame ||
+        event.senderFrame?.url !== RENDERER_URL
+      ) {
+        throw new Error('无法验证此应用请求的来源。');
+      }
+      return listener(event, ...args);
+    });
+  };
+
+  handle('dialog:choose-midi', async () => {
+    if (!win || win.isDestroyed()) return null;
+    const res = await dialog.showOpenDialog(win, {
       title: '选择 MIDI 文件',
       properties: ['openFile'],
       filters: [
@@ -168,21 +221,23 @@ function registerIpc(): void {
   });
 
   // Hand the user a copy of the bundled resource pack. Nothing else reads it.
-  ipcMain.handle('dialog:save-resource-pack', async () => {
+  handle('dialog:save-resource-pack', async () => {
     if (!existsSync(RESOURCE_PACK_FILE)) {
       throw new Error('安装包内的资源包缺失，请重新安装或从 Release 下载');
     }
-    const res = await dialog.showSaveDialog(win ?? undefined!, {
+    if (!win || win.isDestroyed()) return null;
+    const res = await dialog.showSaveDialog(win, {
       title: '保存配套资源包',
       defaultPath: basename(RESOURCE_PACK_FILE),
       filters: [{ name: 'Minecraft 资源包', extensions: ['zip'] }],
     });
     if (res.canceled || !res.filePath) return null;
     copyFileSync(RESOURCE_PACK_FILE, res.filePath);
+    rememberSavedPath(res.filePath);
     return res.filePath;
   });
 
-  ipcMain.handle('song:analyze', async (_e, path: unknown) => {
+  handle('song:analyze', async (_e, path: unknown) => {
     try {
       return await songTasks.run('analyze', assertFile(path));
     } catch (error) {
@@ -190,7 +245,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle(
+  handle(
     'song:generate',
     async (event, path: unknown, options: unknown, target: unknown, id: unknown, revision: unknown) => {
       const senderId = event.sender.id;
@@ -230,6 +285,7 @@ function registerIpc(): void {
         progress('write');
         try {
           writeSelectedOutput(output, buffer);
+          rememberSavedPath(output.path);
         } catch (error) {
           if (!(error instanceof OutputSelectionChanged)) throw error;
           return { ...result, success: false, chooseOutputAgain: true, error: error.message };
@@ -244,12 +300,12 @@ function registerIpc(): void {
     },
   );
 
-  ipcMain.handle('song:cancel', (event, id: unknown) => {
+  handle('song:cancel', (event, id: unknown) => {
     const job = generationJobs.get(event.sender.id);
     if (job && typeof id === 'number' && job.id === id) job.controller.abort();
   });
 
-  ipcMain.handle('song:measure', async (_e, path: unknown, options: unknown, revision: unknown) => {
+  handle('song:measure', async (_e, path: unknown, options: unknown, revision: unknown) => {
     try {
       return await songTasks.run(
         'measure',
@@ -264,7 +320,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle('song:plan', async (_e, path: unknown, options: unknown, revision: unknown) => {
+  handle('song:plan', async (_e, path: unknown, options: unknown, revision: unknown) => {
     try {
       return await songTasks.run(
         'plan',
@@ -279,8 +335,8 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle('dialog:choose-output', async (_e, suggestion: unknown) => {
-    if (!win) return null;
+  handle('dialog:choose-output', async (_e, suggestion: unknown) => {
+    if (!win || win.isDestroyed()) return null;
     const name = (typeof suggestion === 'string' && normalizeFileName(suggestion)) || 'Musicbox.litematic';
     const remembered = preferences().lastOutputDir;
     const picked = await dialog.showSaveDialog(win, {
@@ -302,8 +358,8 @@ function registerIpc(): void {
    * before the renderer exists, and because the resource-pack reminder has to survive a
    * reinstall of the window's storage.
    */
-  ipcMain.handle('prefs:get', () => preferences());
-  ipcMain.handle('prefs:set', (_e, patch: unknown) => savePreferences(patch));
+  handle('prefs:get', () => preferences());
+  handle('prefs:set', (_e, patch: unknown) => savePreferences(patch));
 
   /**
    * The application's own version.
@@ -338,7 +394,7 @@ function registerIpc(): void {
    * The rest is constant: these are the values a GPL project has to state. `package.json`
    * is included in the packaged app, but only `appVersion()` reads it.
    */
-  ipcMain.handle('app:info', () => ({
+  handle('app:info', () => ({
     name: 'MusicboxMC',
     version: appVersion(),
     license: 'GPL-3.0-only',
@@ -352,7 +408,7 @@ function registerIpc(): void {
    * The packaged app bundles its own runtime, so these numbers are the only place the
    * difference between "works here" and "works on the user's machine" can be seen.
    */
-  ipcMain.handle('app:versions', () => ({
+  handle('app:versions', () => ({
     app: appVersion(),
     electron: process.versions.electron ?? '',
     chrome: process.versions.chrome ?? '',
@@ -368,10 +424,11 @@ function registerIpc(): void {
    * It is a text file the user chose the location for, capped in size, and nothing in the
    * generator reads it back. The path never becomes an authorized output directory.
    */
-  ipcMain.handle('dev:save-report', async (_e, content: unknown, suggested: unknown) => {
+  handle('dev:save-report', async (_e, content: unknown, suggested: unknown) => {
     if (typeof content !== 'string' || content.length === 0) throw new Error('诊断内容为空');
     if (content.length > 8_000_000) throw new Error('诊断内容过大（超过 8 MB）');
-    const res = await dialog.showSaveDialog(win ?? undefined!, {
+    if (!win || win.isDestroyed()) return null;
+    const res = await dialog.showSaveDialog(win, {
       title: '保存诊断报告',
       defaultPath:
         typeof suggested === 'string' && suggested.length > 0
@@ -385,8 +442,8 @@ function registerIpc(): void {
   });
 
   // The window is frameless, so the renderer's own buttons drive these.
-  ipcMain.handle('window:control', (_e, action: unknown) => {
-    if (!win) return;
+  handle('window:control', (_e, action: unknown) => {
+    if (!win || win.isDestroyed()) return;
     if (action === 'minimize') {
       win.minimize();
     } else if (action === 'maximize') {
@@ -397,11 +454,11 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle('shell:reveal', (_e, path: unknown) => {
-    if (typeof path === 'string' && existsSync(path)) shell.showItemInFolder(path);
+  handle('shell:reveal', (_e, path: unknown) => {
+    if (isSavedLocalFile(path)) shell.showItemInFolder(path);
   });
 
-  ipcMain.handle('shell:open', async (_e, path: unknown) => {
+  handle('shell:open', async (_e, path: unknown) => {
     if (typeof path !== 'string') return;
     // A URL is not a path: `openPath` would refuse it and the click would do nothing, which
     // is exactly what the repository link in the About section did.
@@ -412,7 +469,7 @@ function registerIpc(): void {
     }
     // The renderer only needs to open generated schematics. Do not turn an arbitrary
     // renderer-supplied path into "run this with the system handler".
-    if (!path.toLowerCase().endsWith('.litematic') || !existsSync(path)) return;
+    if (!isSavedLocalFile(path) || !path.toLowerCase().endsWith('.litematic')) return;
     const err = await shell.openPath(path);
     if (err) throw new Error(err);
   });

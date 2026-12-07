@@ -48,7 +48,7 @@ describe('lane annotation planner', () => {
     expect(plan!.signs[0]!.lines[3]).toBe('距主轨 4');
     expect(plan!.signs[2]!.lines[1]).toBe('轨 3+4');
     expect(plan!.singleLane).toBe(false);
-    expect(plan!.player).toEqual({ x: 9, y: 2, z: 0 });
+    expect(plan!.player).toEqual({ x: 9, y: 3, z: 0 });
     expect(
       plan!.signs.every(
         (sign) => sign.pos.x === 10 - SIGN_COLUMN_GAP && sign.support.x === 11 - SIGN_COLUMN_GAP,
@@ -75,7 +75,7 @@ describe('lane annotation planner', () => {
     const plan = planLaneAnnotation(planOptions([lane([0], 0), lane([1], 3)], null, 0, 1));
     expect(plan!.signs.map((sign) => sign.role)).toEqual(['lane', 'lane']);
     expect(plan!.signs[0]!.lines).toEqual(['音轨', '轨 1', '力度 90%', '未指定主轨']);
-    expect(plan!.player).toEqual({ x: -1, y: 1, z: 2 });
+    expect(plan!.player).toEqual({ x: -1, y: 2, z: 2 });
   });
 
   it('keeps the lead on its own lane when an empty lane sits in front', () => {

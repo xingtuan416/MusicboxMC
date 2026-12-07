@@ -1,6 +1,6 @@
 const { createServer } = require('node:http');
 const { existsSync, readFileSync, statSync } = require('node:fs');
-const { extname, join, resolve } = require('node:path');
+const { extname, isAbsolute, join, relative, resolve } = require('node:path');
 
 const CONTENT_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -24,19 +24,28 @@ function serveRenderer() {
   // being edited, and fall back to the built copy for generated assets only.
   const builtRoot = resolve('dist/src/renderer');
   const server = createServer((request, response) => {
-    const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
-    const requested = join(root, pathname === '/' ? 'index.html' : pathname);
-    const target =
-      requested.startsWith(root) && existsSync(requested)
-        ? requested
-        : join(builtRoot, pathname === '/' ? 'index.html' : pathname);
-    const allowed = target.startsWith(root) || target.startsWith(builtRoot);
-    if (!allowed || !existsSync(target) || statSync(target).isDirectory()) {
+    let pathname;
+    try {
+      pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    } catch {
+      response.writeHead(400).end('bad request');
+      return;
+    }
+    const requested = resolve(root, pathname === '/' ? 'index.html' : `.${pathname}`);
+    const inside = relative(root, requested);
+    if (!inside || inside.startsWith('..') || isAbsolute(inside)) {
+      response.writeHead(404).end('not found');
+      return;
+    }
+    const target = inside === 'icon.png' && !existsSync(requested) ? join(builtRoot, inside) : requested;
+    if (!statSync(target, { throwIfNoEntry: false })?.isFile()) {
       response.writeHead(404).end('not found');
       return;
     }
     response.writeHead(200, {
       'Content-Type': CONTENT_TYPES[extname(target)] ?? 'application/octet-stream',
+      'Content-Security-Policy':
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
     });
     response.end(readFileSync(target));
   });

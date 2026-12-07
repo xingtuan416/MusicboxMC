@@ -1,4 +1,5 @@
 import { drumInstrument } from './instrumentMap';
+import { SUBSTITUTIONS } from './assignment';
 import { INSTRUMENTS, type NoteBlockInstrument } from './instruments';
 import type { OutOfRangePolicy, PitchRegion } from './pitchMap';
 
@@ -25,7 +26,7 @@ export interface InstrumentPitch {
 }
 
 export interface OctaveFit {
-  /** Whole-track octave shift: -2, -1, 0, 1 or 2. */
+  /** Whole-track octave shift. */
   offset: number;
   /** Notes still outside the instrument's range after applying the shift. */
   outside: number;
@@ -47,16 +48,23 @@ export function chooseOctaveOffset(
   if (range === null) return { offset: 0, outside: 0 };
   const [low, high] = range;
 
-  let best: OctaveFit = { offset: 0, outside: Number.POSITIVE_INFINITY };
-  for (let offset = -2; offset <= 2; offset++) {
-    let outside = 0;
-    for (const note of notes) {
-      // `transpose` is the user's per-track octave override and is applied before the
-      // automatic fit, exactly as `mapPitchToInstrument` will apply it later.
-      const sounding = note.midi + 12 * (offset + transpose);
-      if (sounding < low || sounding > high) outside += 1;
-    }
-    if (outside < best.outside || (outside === best.outside && Math.abs(offset) < Math.abs(best.offset))) {
+  const fits = new Map<number, number>();
+  for (const note of notes) {
+    const pitch = note.midi + 12 * transpose;
+    const min = Math.ceil((low - pitch) / 12);
+    const max = Math.floor((high - pitch) / 12);
+    if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max)) continue;
+    for (let offset = min; offset <= max; offset++) fits.set(offset, (fits.get(offset) ?? 0) + 1);
+  }
+  let best: OctaveFit = { offset: 0, outside: notes.length };
+  for (const [offset, count] of fits) {
+    const outside = notes.length - count;
+    const closer = Math.abs(offset) < Math.abs(best.offset);
+    const sameDistance = Math.abs(offset) === Math.abs(best.offset);
+    if (
+      outside < best.outside ||
+      (outside === best.outside && (closer || (sameDistance && offset < best.offset)))
+    ) {
       best = { offset, outside };
     }
   }
@@ -85,7 +93,7 @@ export function mapPitchToInstrument(
   };
 
   if (def.range === null || def.anchorMidi === null) {
-    // Fixed-pitch percussion: the note value is ignored by the game.
+    // The project maps these percussion instruments to note 0.
     return { ...base, dropped: false, note: 0, degraded: false, shiftSemitones: 0 };
   }
 
@@ -120,9 +128,10 @@ export function mapPitchToInstrument(
 }
 
 /** A channel-9 note as a drum, or null when neither the note nor the title maps. */
-export function mapDrumNote(note: number, trackName = ''): InstrumentPitch | null {
-  const instrument = drumInstrument(note, trackName);
-  if (instrument === null) return null;
+export function mapDrumNote(note: number, trackName = '', extended = false): InstrumentPitch | null {
+  const native = drumInstrument(note, trackName);
+  if (native === null) return null;
+  const instrument = extended ? (SUBSTITUTIONS[native] ?? (native === 'harp' ? 'pling' : native)) : native;
   return {
     midi: note,
     instrument,

@@ -23,6 +23,10 @@ const BLOCK_COLORS = {
   'minecraft:stone': '#8a8a8a',
   'minecraft:sand': '#e2d3a3',
   'minecraft:glass': '#cfe8ea',
+  'minecraft:copper_block': '#c26b4a',
+  'minecraft:oak_wall_sign': '#b98d59',
+  'minecraft:oak_sign': '#b98d59',
+  'minecraft:stone_button': '#7b7b7b',
 };
 
 const FALLBACK_COLORS = ['#b8795f', '#8f9a72', '#c39a64', '#a58270', '#9b8d72', '#7e9690'];
@@ -59,7 +63,11 @@ function displayBlockName(block) {
     'minecraft:oak_planks': '木板 · 贝斯',
     'minecraft:white_wool': '羊毛 · 吉他',
     'minecraft:clay': '黏土 · 长笛',
-    'minecraft:gold_block': '金块 · 铃铛',
+    'minecraft:gold_block': '金块 · 铃铛 / 主轨牌',
+    'minecraft:copper_block': '铜块',
+    'minecraft:oak_wall_sign': '橡木墙上告示牌',
+    'minecraft:oak_sign': '橡木告示牌',
+    'minecraft:stone_button': '石质按钮',
     'minecraft:packed_ice': '浮冰 · 钟琴',
     'minecraft:bone_block': '骨块 · 木琴',
     'minecraft:iron_block': '铁块 · 铁木琴',

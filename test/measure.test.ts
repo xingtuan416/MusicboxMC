@@ -5,6 +5,18 @@ import { generate, measureLayout } from '../src/main/generate';
 const FIXTURE = resolve('test/fixtures/happy-birthday-16.mid');
 
 describe('layout measurement for the developer readout', () => {
+  it('measures command playback and rejects all-excluded sources', () => {
+    const options = { commandPlayback: true, baseTps: 35 };
+    const { result } = generate(FIXTURE, options);
+    const measure = measureLayout(FIXTURE, options);
+    expect(measure.size).toEqual(result.regions[0]!.size);
+    expect(measure.noteBlockCount).toBe(0);
+    expect(measure.blockCount).toBe(result.stats.circuitBlocks);
+    expect(measure.totalTicks).toBe(result.stats.tickCount);
+    expect(() => measureLayout(FIXTURE, { excludeTracks: result.tracks.map(({ index }) => index) })).toThrow(
+      '没有可生成',
+    );
+  });
   it('agrees with a real generation about tracks, regions and note blocks', () => {
     const measure = measureLayout(FIXTURE, { dMax: 8 });
     const { result } = generate(FIXTURE, { dMax: 8 });

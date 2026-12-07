@@ -12,6 +12,8 @@
  */
 
 import { devLog, initDevMode, isDevMode, refreshDev, registerDev, setDevMode, wrapApi } from './devmode.js';
+import { $, state } from './state.js';
+import { scaleForCell } from './previewGeometry.js';
 import { instrumentName } from './instruments.js';
 import { savePack, showPackNudge } from './resourcepack.js';
 import {
@@ -33,69 +35,8 @@ import {
 // Every call is logged for the developer panel; the wrapper rethrows unchanged.
 const api = wrapApi(window.musicbox);
 
-/** Elements are looked up once; the markup is static, so a missing one is a bug. */
-const $ = (id) => {
-  const element = document.getElementById(id);
-  if (!element) throw new Error(`missing element #${id}`);
-  return element;
-};
-
 const steps = [...document.querySelectorAll('.screen-step')];
 const stepNodes = [...document.querySelectorAll('.step-node')];
-
-const state = {
-  step: 1,
-  /** Absolute path of the chosen MIDI, as returned by the main process. */
-  midiPath: null,
-  midiRevision: undefined,
-  /** SongSummary from analyze(). */
-  song: null,
-  /** TrackSummary[] plus the user's selection. */
-  tracks: [],
-  /** Source track index whose lane is kept closest to the listener. */
-  leadTrackIndex: null,
-  /** 'velocity' | 'balance' | 'manual' | null */
-  leadBasis: null,
-  /** Whether the smart recommendation is the one in force; any manual edit clears it. */
-  smartSelection: true,
-  /** The routing summary the last measurement produced, or null before one ran. */
-  smartMeasured: null,
-  /** The options that produced the last recommendation. */
-  smartSignature: '',
-  /** Bumped per measurement so a slow answer cannot overwrite newer settings. */
-  smartToken: 0,
-  /** Last layout measurement shown by developer mode on the configuration step. */
-  devMeasure: null,
-  /** Exact output path and token from the native save dialog. */
-  output: null,
-  choosingOutput: false,
-  /**
-   * Remembered between launches by the main process: the folder last written to, and
-   * whether the resource-pack reminder was muted for good.
-   */
-  prefs: { lastOutputDir: null, packPromptMuted: false },
-  result: null,
-  /** 'extended' keeps the five-slot piano range; 'native' follows every MIDI instrument. */
-  instrumentMode: 'extended',
-  dMax: 14,
-  outOfRange: 'warn',
-  backend: 'redstone',
-  /** 'off' | 'same' | 'force' - one value, because merge and force-merge conflict. */
-  merge: 'off',
-  /** Fold sparse tracks onto neighbouring lanes. Independent of the merge choice. */
-  laneSharing: true,
-  /** A source track with fewer notes than this counts as sparse; mirrors the main default. */
-  laneShareSparseBelow: 50,
-  /** Center the lead lane in Z so the player stands on it. Can be the wider layout. */
-  centerLead: true,
-  /** Write lane signs into the schematic so the player can tell which lane is the lead. */
-  annotateLanes: true,
-  laneRide: true,
-  author: 'MusicboxMC',
-  commandBudget: 65536,
-  baseTps: 20,
-  sound: true,
-};
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Sound
@@ -194,11 +135,15 @@ function unionSize(regions) {
  * answer from the main process then replaces it, because it is the copy that will be read
  * on the next start.
  */
+let prefsVersion = 0;
+
 async function savePrefs(patch) {
+  const version = ++prefsVersion;
   state.prefs = { ...state.prefs, ...patch };
   syncPackReminderButton();
   try {
     const { persisted, ...prefs } = await api.setPreferences(patch);
+    if (version !== prefsVersion) return;
     state.prefs = prefs;
     if (persisted === false) notify('设置已在本次会话生效，重启后可能恢复原值。');
   } catch (error) {
@@ -218,16 +163,23 @@ function syncPackReminderButton() {
  * Step navigation
  * ──────────────────────────────────────────────────────────────────────────── */
 
+let packNudgedFor = null;
+
 function goStep(target) {
   const next = Math.max(1, Math.min(steps.length, Number(target)));
-  if (next !== state.step && activeJob?.kind === 'export' && activeJob.stage === 'write') return;
+  if (next === state.step) return;
+  if (activeJob?.kind === 'export' && activeJob.stage === 'write') return;
   if ((state.step === 6 || state.step === 7) && next !== state.step && activeJob) {
     void cancelJob();
   }
   state.step = next;
 
-  steps.forEach((section, index) => section.classList.toggle('active', index + 1 === next));
+  steps.forEach((section, index) => {
+    section.inert = index + 1 !== next;
+    section.classList.toggle('active', !section.inert);
+  });
   $('btnPrevStep').classList.toggle('is-hidden', next === 1);
+  $('btnPrevStep').disabled = next === 1;
   syncJobControls();
 
   playNote(330 + next * 40, 'sine', 0.08);
@@ -238,14 +190,24 @@ function goStep(target) {
     scheduleDevMeasure(0);
   }
 
+  if (next === 5) {
+    syncSummary();
+    scheduleSmartSelection();
+  }
+  if (next !== 6) $('scrollHint').hidden = true;
+  if (next === 6) {
+    if (checkedSignature === generationSignature()) renderPreview();
+    requestAnimationFrame(syncScrollHint);
+  }
+
   // The pack nudge belongs on the last step, not on the check step: arriving at the check
   // step with a modal over it hides the very thing the user was sent there to read.
-  if (next === 8 && state.result?.outputPath) {
+  if (next === 8 && state.result?.outputPath && packNudgedFor !== state.result) {
     const packWanted = state.result.resourcePackRecommended ?? state.instrumentMode === 'extended';
-    // Shown after every export that needs it, not once per installation: the reminder is
-    // only useful to someone who is about to install the pack. "Don't ask again" is the
-    // way out, and the setting that holds it can be undone.
+    // Shown once per export that needs it, not again when revisiting the completion step
+    // from the check screen. "Don't ask again" is the way out and can be undone in settings.
     if (packWanted && !state.prefs.packPromptMuted) {
+      packNudgedFor = state.result;
       showPackNudge({
         onMute: () => void savePrefs({ packPromptMuted: true }),
         onSave: () => void saveResourcePack(),
@@ -283,8 +245,12 @@ function describeImportFailure(raw) {
   if (/mhdr|mthd|bad midi|not a midi|invalid midi|truncated|unexpected end/.test(lower)) {
     return '这看起来不是 MIDI 乐谱，或者文件没有下载完整。扩展名是 .mid 不代表内容也是——有些工具会把音频直接改名成 .mid。';
   }
-  if (lower.includes('smpte')) {
-    return '这个文件按秒计时（SMPTE 时间码），目前只支持按拍计时的乐谱。';
+  if (
+    /只支持 MIDI 格式|SMPTE|MIDI 文件不完整|MIDI 文件大小|MIDI 文件已变化|文件夹|时长无效|没有可播放的音符|请选择 \.mid|无法读取所选文件的路径|后台计算超过/.test(
+      text,
+    )
+  ) {
+    return text.replace(/^.*?解析失败：/, '');
   }
   if (/文件不存在|enoent/.test(lower)) {
     return '这个文件已经不在了，可能被移动、重命名或清理掉了。重新选一次试试。';
@@ -305,20 +271,56 @@ function showImportError(message) {
 
 let importToken = 0;
 
+let latestDevResult = null;
+
+function clearCheck() {
+  checkedSignature = null;
+  $('checkSummary').textContent = '生成时发现的问题会列在这里。';
+  $('sumAssignments').textContent = '生成后显示每条轨的乐器';
+  $('issueList').replaceChildren();
+  $('smartResult').style.display = 'none';
+  $('previewTrackChips').replaceChildren();
+  $('assignmentTable').replaceChildren();
+  renderPreview(null);
+}
+
+function resetImport() {
+  importToken++;
+  state.smartToken++;
+  clearTimeout(smartTimer);
+  smartPendingSignature = undefined;
+  state.smartMeasured = null;
+  state.smartSignature = '';
+  state.midiPath = null;
+  state.midiRevision = undefined;
+  state.song = null;
+  state.tracks = [];
+  state.leadTrackIndex = null;
+  state.leadBasis = null;
+  state.output = null;
+  state.result = null;
+  latestDevResult = null;
+  packNudgedFor = null;
+  clearTimeout(devMeasureTimer);
+  devMeasureToken++;
+  clearDevMeasure();
+  void cancelJob();
+  clearCheck();
+  syncOutputText();
+  refreshDev();
+}
+
 async function loadMidi(path) {
   if (!path) return;
-  const token = ++importToken;
-  state.smartToken++;
-  devMeasureToken++;
-  void cancelJob();
+  resetImport();
+  const token = importToken;
   setImportView('loading');
   try {
     const result = await api.analyze(path);
     if (token !== importToken) return;
+    if (result.song.noteCount === 0) throw new Error('这个 MIDI 没有可播放的音符。');
     state.midiPath = result.path ?? path;
     state.midiRevision = result.sourceRevision;
-    state.result = null;
-    checkedSignature = null;
     state.song = result.song;
     // A MIDI file routinely carries tracks that hold no notes - a conductor track, or one
     // whose channel was never used. They compile to nothing, so listing them offers the
@@ -360,23 +362,31 @@ async function loadMidi(path) {
     syncOutputText();
     setImportView('loaded');
     playNote(660, 'triangle', 0.12);
-
-    if (result.song.noteCount === 0) {
-      notify('这个文件里没有音符');
-    }
   } catch (error) {
     if (token === importToken) showImportError(error?.message || String(error));
   }
 }
 
+let choosingMidi = false;
+
 async function chooseMidiFile() {
+  if (choosingMidi) return;
+  choosingMidi = true;
+  const token = importToken;
+  let path;
   try {
-    const path = await api.chooseMidi();
-    if (!path) return; // Cancelled.
-    await loadMidi(path);
+    path = await api.chooseMidi();
   } catch (error) {
-    showImportError(error?.message || String(error));
+    if (token === importToken) {
+      resetImport();
+      showImportError(error?.message || String(error));
+    }
+    return;
+  } finally {
+    choosingMidi = false;
   }
+  if (!path || token !== importToken) return; // Cancelled or replaced by a drop.
+  await loadMidi(path);
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -388,7 +398,9 @@ function renderTracks(popIndex = -1) {
   box.replaceChildren();
 
   state.tracks.forEach((track, index) => {
-    const row = document.createElement('div');
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.setAttribute('aria-pressed', String(track.checked));
     row.className = `track-item ${track.checked ? 'checked' : 'unchecked'}`;
     row.dataset.trackIdx = String(index);
     // Only the row whose state changed gets the tick animation. The rest are being
@@ -436,6 +448,7 @@ function renderTracks(popIndex = -1) {
     left.append(check, text);
     row.append(left);
     box.append(row);
+    if (index === popIndex) row.focus({ preventScroll: true });
   });
 
   const chosen = state.tracks.filter((track) => track.checked);
@@ -445,7 +458,9 @@ function renderTracks(popIndex = -1) {
       ? `已选 ${chosen.length} / ${state.tracks.length} 条音轨 · 共 ${number(notes)} 个音符`
       : '至少保留一条音轨才能生成';
   $('btnStep3Next').disabled = chosen.length === 0;
-  $('btnToggleAllTracks').textContent = chosen.length === state.tracks.length ? '取消全选' : '全选';
+  $('btnToggleAllTracks').disabled = state.tracks.length === 0;
+  $('btnToggleAllTracks').textContent =
+    chosen.length > 0 && chosen.length === state.tracks.length ? '取消全选' : '全选';
   syncLeadPicker();
 }
 
@@ -534,63 +549,42 @@ function syncLeadPicker() {
   $('leadReason').textContent = leadReasonText(selected);
 }
 
-const FOLD_PADDING_BOTTOM = 18;
+const foldMotions = new WeakMap();
 
-/**
- * Open or close one fold card.
- *
- * The panel is display:none while closed, so it cannot be transitioned in CSS. It is
- * shown first and then animated from zero height; closing measures the rendered height
- * and animates back before the class is removed. Height is cleared afterwards so a card
- * that grows later (a longer summary line, a reflowed option box) is not clipped.
- */
 function toggleFoldCard(id) {
-  const card = id ? document.getElementById(id) : null;
-  if (!card) return;
+  const card = $(id);
   const content = card.querySelector('.fold-content');
+  const wasOpen = card.classList.contains('open');
+  const previous = foldMotions.get(card);
+  const open = !(previous?.open ?? wasOpen);
   const trigger = card.querySelector('.fold-trigger');
-  const open = !card.classList.contains('open');
-  if (trigger) trigger.setAttribute('aria-expanded', String(open));
-  if (!content || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  trigger.setAttribute('aria-expanded', String(open));
+  const from = {
+    height: `${content.getBoundingClientRect().height}px`,
+    paddingBottom: wasOpen ? getComputedStyle(content).paddingBottom : '0px',
+  };
+  previous?.animation.cancel();
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     card.classList.toggle('open', open);
-    return;
-  }
-
-  if (open) {
-    card.classList.add('open');
-    const target = Math.max(0, content.scrollHeight - FOLD_PADDING_BOTTOM);
-    content.style.overflow = 'hidden';
-    const anim = content.animate(
-      [
-        { height: '0px', paddingBottom: '0px', opacity: 0.35 },
-        { height: `${target}px`, paddingBottom: `${FOLD_PADDING_BOTTOM}px`, opacity: 1 },
-      ],
-      { duration: 200, easing: 'cubic-bezier(0.2, 0.7, 0.3, 1)' },
-    );
-    anim.onfinish = () => {
-      content.style.height = '';
-      content.style.overflow = '';
-    };
-    return;
-  }
-
-  const current = content.getBoundingClientRect().height;
-  content.style.overflow = 'hidden';
-  const anim = content.animate(
-    [
-      {
-        height: `${Math.max(0, current - FOLD_PADDING_BOTTOM)}px`,
-        paddingBottom: `${FOLD_PADDING_BOTTOM}px`,
-        opacity: 1,
-      },
-      { height: '0px', paddingBottom: '0px', opacity: 0 },
-    ],
-    { duration: 160, easing: 'cubic-bezier(0.4, 0, 0.6, 1)' },
-  );
-  anim.onfinish = () => {
-    card.classList.remove('open');
-    content.style.height = '';
     content.style.overflow = '';
+    foldMotions.delete(card);
+    return;
+  }
+
+  card.classList.add('open');
+  const to = open
+    ? {
+        height: `${content.getBoundingClientRect().height}px`,
+        paddingBottom: getComputedStyle(content).paddingBottom,
+      }
+    : { height: '0px', paddingBottom: '0px' };
+  content.style.overflow = 'hidden';
+  const animation = content.animate([from, to], { duration: 180, easing: 'ease-out' });
+  foldMotions.set(card, { animation, open });
+  animation.onfinish = () => {
+    card.classList.toggle('open', open);
+    content.style.overflow = '';
+    foldMotions.delete(card);
   };
 }
 
@@ -609,6 +603,7 @@ function selectionSignature() {
     excluded,
     lead,
     state.dMax,
+    state.redstoneLayout,
     state.baseTps,
     state.outOfRange,
     state.laneSharing,
@@ -628,9 +623,9 @@ function currentSmartMeasurement() {
 
 function scheduleSmartSelection() {
   clearTimeout(smartTimer);
-  if (state.step !== 4 || !state.midiPath || !state.smartSelection) return;
+  if ((state.step !== 4 && state.step !== 5) || !state.midiPath || !state.smartSelection) return;
   const signature = selectionSignature();
-  if (signature === state.smartSignature || smartPendingSignature !== undefined) return;
+  if (signature === state.smartSignature || smartPendingSignature === signature) return;
   smartTimer = setTimeout(() => void applySmartSelection(), 180);
 }
 
@@ -647,7 +642,7 @@ function syncSmartPanel() {
   const badge = $('smartBadge');
   const button = $('btnSmartApply');
   const measurement = currentSmartMeasurement();
-  button.disabled = smartPendingSignature !== undefined;
+  button.disabled = smartPendingSignature === selectionSignature();
   if (smartPendingSignature === selectionSignature()) {
     badge.textContent = '计算中…';
     badge.dataset.state = 'busy';
@@ -664,7 +659,9 @@ function syncSmartPanel() {
     badge.dataset.state = 'busy';
     button.textContent = '应用智能推荐';
     $('smartConfigHint').textContent =
-      '按所选音轨自动判定乐器模式、合并方式与稀疏音轨借道，进入这一步就会算一次。';
+      state.backend === 'command'
+        ? '按所选音轨自动判定乐器模式，进入这一步就会算一次。'
+        : '按所选音轨自动判定乐器模式、合并方式与稀疏音轨借道，进入这一步就会算一次。';
     $('smartApplyResult').textContent = '';
   } else {
     badge.textContent = '手动';
@@ -684,8 +681,8 @@ function syncSmartPanel() {
  * Writing the recommendation into a separate label was the earlier bug - the checkbox
  * claimed smart mode while the summaries and the file followed the manual values.
  */
-async function applySmartSelection() {
-  if (!state.midiPath || smartPendingSignature !== undefined) return;
+async function applySmartSelection({ explicit = false } = {}) {
+  if (!state.midiPath || smartPendingSignature === selectionSignature()) return;
   clearTimeout(smartTimer);
   const token = ++state.smartToken;
   const signature = selectionSignature();
@@ -695,7 +692,8 @@ async function applySmartSelection() {
     signature === selectionSignature() &&
     instrumentMode === state.instrumentMode &&
     merge === state.merge &&
-    smartSelection === state.smartSelection;
+    smartSelection === state.smartSelection &&
+    (explicit || state.step === 4 || state.step === 5);
   smartPendingSignature = signature;
   syncSmartPanel();
   try {
@@ -722,6 +720,8 @@ async function applySmartSelection() {
     syncSummary();
   } catch (failure) {
     if (!stillCurrent()) return;
+    // A newer check/analyze request may supersede an in-flight plan; treat that as benign.
+    if (String(failure?.message || failure).includes('已使用较新的请求')) return;
     state.smartSelection = false;
     state.smartMeasured = null;
     syncSummary();
@@ -730,10 +730,12 @@ async function applySmartSelection() {
     $('smartConfigHint').textContent =
       `智能推荐失败：${failure?.message || failure}。现在按下面的手动设置生成。`;
   } finally {
-    smartPendingSignature = undefined;
-    if ($('smartBadge').dataset.state !== 'error') syncSmartPanel();
-    else $('btnSmartApply').disabled = false;
-    scheduleSmartSelection();
+    if (token === state.smartToken) {
+      smartPendingSignature = undefined;
+      if ($('smartBadge').dataset.state !== 'error') syncSmartPanel();
+      else $('btnSmartApply').disabled = false;
+      scheduleSmartSelection();
+    }
   }
 }
 
@@ -750,10 +752,13 @@ function syncOptionBoxes() {
     merge: state.merge,
     range: state.outOfRange,
     backend: state.backend,
+    'redstone-layout': state.redstoneLayout,
   };
   for (const box of document.querySelectorAll('[data-cfg-group]')) {
     const group = box.getAttribute('data-cfg-group');
-    box.classList.toggle('selected', values[group] === box.getAttribute('data-cfg-val'));
+    const selected = values[group] === box.getAttribute('data-cfg-val');
+    box.classList.toggle('selected', selected);
+    if (group === 'redstone-layout') box.setAttribute('aria-pressed', String(selected));
   }
 }
 
@@ -773,10 +778,12 @@ function syncSummary() {
     state.backend === 'command'
       ? ''
       : state.merge === 'force'
-        ? ` · 紧凑列最多 ${Math.min(columnCapacity, 27)} 音，超出改用分段布线`
-        : ` · 单列最多 ${columnCapacity} 音，超出拆轨`;
+        ? ` · 紧凑布局同刻最多 ${Math.min(columnCapacity, 27)} 音，超出改用分段布线`
+        : ` · 每轨同刻最多 ${columnCapacity} 音，超出拆轨`;
   $('sumPitch').textContent = pitch + capacity;
-  const packWanted = currentSmartMeasurement()?.resourcePackRecommended ?? extended;
+  const packWanted = state.smartSelection
+    ? currentSmartMeasurement()?.resourcePackRecommended === true
+    : extended;
   $('packTitle').textContent = packWanted
     ? '配套资源包（可选，保存后自行安装）'
     : '配套资源包（当前设置不需要）';
@@ -872,11 +879,11 @@ function syncSummary() {
   // instead: a forced merge leaves one spine (nothing to borrow or ride on), a single
   // track has nothing to order or merge with, and command playback has no lanes at all.
   const forced = state.merge === 'force';
-  // Exactly one, not "at most one": before a song is loaded there are no tracks at all, and
-  // hiding the cards then left them hidden after the import (the summary only runs on the
-  // steps that change it, and loading a file is not one of them).
-  const singleTrack = state.tracks.filter((track) => track.checked).length === 1;
+  const singleTrack = state.tracks.filter((track) => track.checked).length <= 1;
   setCardHidden('leadPanel', singleTrack);
+  $('sumRedstoneLayout').textContent = state.redstoneLayout === 'lateral' ? '横向分支' : '石顶铺粉';
+  setCardHidden('fold-redstone-layout', command);
+  setCardHidden('dMaxField', command);
   setCardHidden('annotateCard', command);
   setCardHidden('centerLeadCard', singleTrack || command);
   setCardHidden('laneShareCard', singleTrack || command || forced);
@@ -886,7 +893,11 @@ function syncSummary() {
   }
   // The fold reads like a card title, not a status line: the switches below it already
   // show their own state, so repeating five of them in one run-on sentence was noise.
-  $('sumMisc').textContent = mergeText;
+  $('sumMisc').textContent = command
+    ? '命令播放无轨道排布'
+    : singleTrack
+      ? '单条音轨（无需合并）'
+      : mergeText;
   $('commandBudgetField').style.display = state.backend === 'command' ? 'flex' : 'none';
   // The readout is dev-only and cheap to skip; every option change lands here.
   scheduleSmartSelection();
@@ -918,11 +929,12 @@ function generateOptions() {
   };
   // A lead the user picked by hand keeps centring the lanes after smart routing is off; an
   // automatically chosen one only means something inside the smart recommendation.
-  if (state.leadTrackIndex !== null && (state.smartSelection || state.leadBasis === 'manual')) {
+  if (state.leadTrackIndex !== null && state.leadBasis === 'manual') {
     options.leadTrackIndex = state.leadTrackIndex;
   }
   if (state.author.trim()) options.author = state.author.trim();
   if (state.backend === 'command') options.commandChainBudget = state.commandBudget;
+  else options.redstoneLayout = state.redstoneLayout;
   if (chosen.length === 0) options.excludeTracks = state.tracks.map((track) => track.index);
   return options;
 }
@@ -933,6 +945,7 @@ function generateOptions() {
 
 function syncOutputText() {
   $('outputPathText').textContent = state.output?.path ?? '尚未选择投影文件';
+  $('outputActionLabel').textContent = state.output ? '更改保存位置…' : '选择保存位置…';
   syncJobControls();
 }
 
@@ -1005,9 +1018,9 @@ function syncJobControls() {
   const busy = state.choosingOutput || activeJob !== null;
   const canExport = state.output !== null && !busy;
   $('btnChooseOutput').disabled = busy || !state.midiPath;
-  $('btnStartGen').disabled = !canExport;
+  $('btnStartGen').disabled = busy || !state.midiPath || !state.tracks.some((track) => track.checked);
   const hasCheckedLayout = checkedSignature === generationSignature();
-  $('btnGoGenerate').disabled = !canExport || !hasCheckedLayout;
+  $('btnGoGenerate').disabled = busy || !hasCheckedLayout;
   $('btnRetryGen').disabled = !canExport;
   $('btnCancelGeneration').disabled = activeJob?.cancelling === true || activeJob?.stage === 'write';
   syncStepNavigation(hasCheckedLayout);
@@ -1079,6 +1092,7 @@ async function runGeneration() {
     return;
   }
 
+  const output = state.output;
   const job = beginJob('export');
   if (!job) return;
   $('statusToast').classList.remove('visible');
@@ -1092,16 +1106,23 @@ async function runGeneration() {
     const result = await api.generate(
       state.midiPath,
       generateOptions(),
-      state.output.token,
+      output.token,
       job.id,
       state.midiRevision,
     );
     clearInterval(elapsedTimer);
     finishJob(job);
-    if (job.signature !== generationSignature()) return;
-    if (result.chooseOutputAgain) {
+    if ((result.success || result.chooseOutputAgain) && state.output === output) {
       state.output = null;
       syncOutputText();
+    }
+    if (job.signature !== generationSignature()) return;
+    if (job.cancelling) {
+      if (state.step === 7) goStep(6);
+      notify(result.success ? '投影已在取消前保存。' : '已取消生成。');
+      return;
+    }
+    if (result.chooseOutputAgain) {
       goStep(5);
       $('btnChooseOutput').focus();
       notify(result.error || '请重新选择保存位置。');
@@ -1113,21 +1134,31 @@ async function runGeneration() {
       return;
     }
 
-    state.output = null;
-    syncOutputText();
     state.result = result;
+    latestDevResult = result;
     showResult(result);
     setupPreviewButton();
+    refreshDev();
     goStep(8);
     playSuccess();
   } catch (error) {
     finishJob(job);
+    const message = error?.message || String(error);
     if (job.cancelling) {
       clearInterval(elapsedTimer);
       if (state.step === 7) goStep(6);
       notify('已取消生成。');
+    } else if (/授权无效|已过期/.test(message)) {
+      clearInterval(elapsedTimer);
+      if (state.output === output) {
+        state.output = null;
+        syncOutputText();
+      }
+      goStep(5);
+      $('btnChooseOutput').focus();
+      notify(message);
     } else {
-      showGenerateError(error?.message || String(error));
+      showGenerateError(message);
     }
   }
 }
@@ -1144,6 +1175,9 @@ function showResult(result) {
     ? result.outputPath.split(/[\\/]/).pop()
     : `${(result.song?.name || 'Musicbox').replace(/\.(mid|midi)$/i, '')}.litematic（未保存）`;
 
+  $('doneHeading').textContent =
+    result.playbackMode === 'command' ? '命令播放投影已就绪' : '红石音乐投影已就绪';
+  $('btnGetResourcePack').hidden = result.resourcePackRecommended !== true;
   $('doneBlocks').textContent = `${number(blocks)} 块`;
   $('doneDims').textContent = size ? `${number(size.x)} × ${number(size.y)} × ${number(size.z)}` : '—';
   $('doneSize').textContent = bytesText(result.bytes);
@@ -1169,14 +1203,17 @@ function showResult(result) {
   const notes = [];
   if (result.outOfRangeNotes > 0) notes.push(`${result.outOfRangeNotes} 个音符超出乐器音域`);
   if (result.rangeShift?.notes > 0) {
-    notes.push(`其中 ${result.rangeShift.notes} 个被移调，最多移动 ${result.rangeShift.maxSemitones} 个半音`);
+    const prefix = result.outOfRangeNotes > 0 ? '其中 ' : '';
+    notes.push(
+      `${prefix}${result.rangeShift.notes} 个音符被移调，最多移动 ${result.rangeShift.maxSemitones} 个半音`,
+    );
   }
   const otherWarnings = result.warnings.filter((warning) => warning.code !== 'OUT_OF_RANGE');
   if (otherWarnings.length > 0) notes.push(`${otherWarnings.length} 条乐器/排布提示`);
 
   if (notes.length > 0) {
     $('doneWarningBox').style.display = 'block';
-    $('doneWarningBox').textContent = `${notes.join('；')}。展开「查看红石布线」或「乐器分配」可以看到细节。`;
+    $('doneWarningBox').textContent = `${notes.join('；')}。返回检查页可查看详情。`;
   }
 
   renderAssignmentTable('doneAssignments', result);
@@ -1242,6 +1279,7 @@ document.addEventListener('click', (event) => {
     if (group === 'instrument') state.instrumentMode = value;
     if (group === 'range') state.outOfRange = value;
     if (group === 'backend') state.backend = value;
+    if (group === 'redstone-layout') state.redstoneLayout = value;
     if (group === 'merge') state.merge = value;
     if (previous !== value && (group === 'instrument' || group === 'merge')) {
       // A manual choice wins, and the panel has to say so: a checkbox that still reads
@@ -1314,17 +1352,20 @@ function carriesFiles(event) {
 
 function importMidiFile(file) {
   if (!/\.(mid|midi)$/i.test(file.name)) {
+    resetImport();
     showImportError('请选择 .mid 或 .midi 文件。');
     return;
   }
   try {
     const path = api.pathForFile(file);
     if (!path) {
+      resetImport();
       showImportError('无法读取所选文件的路径，请改用点击选择。');
       return;
     }
     void loadMidi(path);
   } catch {
+    resetImport();
     showImportError('无法读取所选文件的路径，请改用点击选择。');
   }
 }
@@ -1373,7 +1414,7 @@ window.addEventListener('dragover', (event) => {
 window.addEventListener('drop', (event) => event.preventDefault());
 $('btnChangeFile').addEventListener('click', () => void chooseMidiFile());
 $('btnResetImport').addEventListener('click', () => {
-  importToken++;
+  resetImport();
   setImportView('empty');
 });
 
@@ -1389,7 +1430,13 @@ $('btnToggleAllTracks').addEventListener('click', () => {
 
 $('btnSmartApply').addEventListener('click', () => {
   playNote(520, 'sine', 0.07);
-  void applySmartSelection();
+  if (!state.smartSelection) {
+    state.laneSharing = true;
+    state.centerLead = true;
+    state.laneRide = true;
+    syncSummary();
+  }
+  void applySmartSelection({ explicit: true });
 });
 
 /** A layout switch is a manual choice, exactly like one of the merge boxes. */
@@ -1407,9 +1454,13 @@ $('btnLaneSharing').addEventListener('click', () => {
   playNote(state.laneSharing ? 520 : 300, 'sine', 0.07);
 });
 
+function readNumber(input, fallback, max) {
+  const value = input.valueAsNumber;
+  return Number.isFinite(value) ? Math.max(1, Math.min(max, Math.round(value))) : fallback;
+}
+
 $('laneShareSparse').addEventListener('change', (event) => {
-  const value = Number(event.target.value);
-  state.laneShareSparseBelow = Number.isFinite(value) ? Math.max(1, Math.min(500, Math.round(value))) : 50;
+  state.laneShareSparseBelow = readNumber(event.target, 50, 500);
   event.target.value = String(state.laneShareSparseBelow);
   markLayoutManual();
 });
@@ -1452,20 +1503,22 @@ $('leadTrackList').addEventListener('click', (event) => {
 });
 
 $('dMaxInput').addEventListener('change', (event) => {
-  const value = Number(event.target.value);
-  state.dMax = Number.isFinite(value) ? Math.max(1, Math.min(14, Math.round(value))) : 14;
+  state.dMax = readNumber(event.target, 14, 14);
   event.target.value = String(state.dMax);
   syncSummary();
 });
 
 $('commandBudgetInput').addEventListener('change', (event) => {
-  const value = Number(event.target.value);
-  state.commandBudget = Number.isFinite(value) && value > 0 ? Math.round(value) : 65536;
+  state.commandBudget = readNumber(event.target, 65536, 65536);
   event.target.value = String(state.commandBudget);
   syncSummary();
 });
 
+let savingPack = false;
+
 async function saveResourcePack() {
+  if (savingPack) return;
+  savingPack = true;
   try {
     const target = await savePack();
     if (!target) return; // Cancelled.
@@ -1474,6 +1527,8 @@ async function saveResourcePack() {
     await api.reveal(target);
   } catch (error) {
     notify(`保存资源包失败：${error?.message || error}`);
+  } finally {
+    savingPack = false;
   }
 }
 $('btnSavePack').addEventListener('click', () => void saveResourcePack());
@@ -1482,13 +1537,16 @@ $('btnGetResourcePack').addEventListener('click', () => void saveResourcePack())
 $('btnChooseOutput').addEventListener('click', () => void chooseOutputFile());
 $('btnStartGen').addEventListener('click', () => {
   if (activeJob) return;
+  const alreadyChecked = checkedSignature === generationSignature();
   goStep(6);
-  void runCheck();
+  if (!alreadyChecked) void runCheck();
 });
 
 // The check step's button is the only thing that writes a file.
-$('btnGoGenerate').addEventListener('click', () => {
+$('btnGoGenerate').addEventListener('click', async () => {
   if (activeJob || checkedSignature !== generationSignature()) return;
+  if (!state.output) await chooseOutputFile();
+  if (!state.output || state.step !== 6 || checkedSignature !== generationSignature()) return;
   goStep(7);
   void runGeneration();
 });
@@ -1502,18 +1560,8 @@ $('btnOpenFolder').addEventListener('click', () => {
 });
 
 $('btnNextSong').addEventListener('click', () => {
-  importToken++;
-  state.smartToken++;
-  devMeasureToken++;
-  checkedSignature = null;
-  state.midiPath = null;
-  state.midiRevision = undefined;
-  state.song = null;
-  state.tracks = [];
-  state.output = null;
-  state.result = null;
+  resetImport();
   setImportView('empty');
-  syncOutputText();
   goStep(2);
 });
 
@@ -1550,15 +1598,68 @@ $('btnPackReminder').addEventListener('click', () => {
   playNote(state.prefs.packPromptMuted ? 320 : 520, 'sine', 0.06);
 });
 
+function syncShellInert() {
+  const shell = document.querySelector('.electron-window');
+  if (shell) shell.inert = Boolean(document.querySelector('.modal-backdrop.open'));
+}
+
+function closeSettingsModal() {
+  const modal = $('settingsModal');
+  if (!modal.classList.contains('open')) return;
+  modal.classList.remove('open');
+  syncShellInert();
+  $('btnOpenSettings').focus();
+}
+
 $('btnOpenSettings').addEventListener('click', () => {
   void loadAbout();
   $('settingsModal').classList.add('open');
+  syncShellInert();
+  $('btnCloseSettings').focus();
 });
-$('btnCloseSettings').addEventListener('click', () => {
-  $('settingsModal').classList.remove('open');
-});
+$('btnCloseSettings').addEventListener('click', closeSettingsModal);
 $('settingsModal').addEventListener('click', (event) => {
-  if (event.target === $('settingsModal')) $('settingsModal').classList.remove('open');
+  if (event.target === $('settingsModal')) closeSettingsModal();
+});
+
+document.addEventListener(
+  'keydown',
+  (event) => {
+    const modal = $('settingsModal');
+    if (!modal.classList.contains('open')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeSettingsModal();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusables = [
+      ...modal.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ];
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (
+      !event.shiftKey &&
+      (document.activeElement === last || !modal.contains(document.activeElement))
+    ) {
+      event.preventDefault();
+      first.focus();
+    }
+  },
+  true,
+);
+
+$('importEmpty').addEventListener('keydown', (event) => {
+  if (event.target !== $('importEmpty') || !['Enter', ' '].includes(event.key)) return;
+  event.preventDefault();
+  void chooseMidiFile();
 });
 
 $('btnDevMode').addEventListener('click', () => {
@@ -1577,8 +1678,7 @@ $('authorInput').addEventListener('input', (event) => {
 });
 
 $('baseTpsInput').addEventListener('change', (event) => {
-  const value = Number(event.target.value);
-  state.baseTps = Number.isFinite(value) ? Math.max(1, Math.min(100, Math.round(value))) : 20;
+  state.baseTps = readNumber(event.target, 20, 100);
   event.target.value = String(state.baseTps);
   syncSummary();
 });
@@ -1587,7 +1687,9 @@ $('baseTpsInput').addEventListener('change', (event) => {
 function setupPreviewButton() {
   const button = $('btnPreview');
   button.disabled = false;
-  button.title = '回到检查结果，查看红石布线';
+  const command = state.result?.playbackMode === 'command';
+  button.textContent = command ? '查看命令播放器' : '查看红石布线';
+  button.title = '回到检查结果';
   button.onclick = () => goStep(6);
 }
 
@@ -1599,7 +1701,7 @@ function setupPreviewButton() {
 function issueElement(result, warning) {
   const item = document.createElement('div');
   item.className = 'issue';
-  item.dataset.severity = warnSeverity(warning.code);
+  item.dataset.severity = warnSeverity(warning);
 
   const body = document.createElement('div');
   body.className = 'issue-body';
@@ -1643,22 +1745,42 @@ const ISSUE_PAGE = 4;
  * whitespace reads as a dead end rather than as something to scroll. The observer is rooted
  * at the step itself, so the hint cannot appear while another step is on screen.
  */
+function syncScrollHint() {
+  const screen = document.getElementById('step-6');
+  const button = document.getElementById('btnGoGenerate');
+  const hint = document.getElementById('scrollHint');
+  if (!screen || !button || !hint) return;
+  if (state.step !== 6) {
+    hint.hidden = true;
+    return;
+  }
+  const screenRect = screen.getBoundingClientRect();
+  const buttonRect = button.getBoundingClientRect();
+  const visibleHeight =
+    Math.min(buttonRect.bottom, screenRect.bottom) - Math.max(buttonRect.top, screenRect.top);
+  const inView = buttonRect.height > 0 && visibleHeight >= buttonRect.height * 0.5;
+  hint.hidden = inView;
+}
+
 function wireScrollHint() {
   const screen = document.getElementById('step-6');
   const button = document.getElementById('btnGoGenerate');
   const hint = document.getElementById('scrollHint');
-  if (!screen || !button || !hint || typeof IntersectionObserver === 'undefined') return;
+  if (!screen || !button || !hint) return;
 
-  const observer = new IntersectionObserver(
-    (entries) => {
-      const entry = entries[0];
-      if (entry) hint.hidden = entry.isIntersecting;
-    },
-    // Half is enough: at 0.85 a button whose top edge was a few pixels below the fold still
-    // counted as hidden, so the hint stayed up while the button was plainly visible.
-    { root: screen, threshold: 0.5 },
-  );
-  observer.observe(button);
+  if (typeof IntersectionObserver !== 'undefined') {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) hint.hidden = state.step !== 6 || entry.isIntersecting;
+      },
+      // Half is enough: at 0.85 a button whose top edge was a few pixels below the fold still
+      // counted as hidden, so the hint stayed up while the button was plainly visible.
+      { root: screen, threshold: 0.5 },
+    );
+    observer.observe(button);
+  }
+  hint.addEventListener('click', () => button.scrollIntoView({ block: 'center' }));
 }
 wireScrollHint();
 
@@ -1703,13 +1825,14 @@ function appendIssuePage(result, container, items, from) {
 function laneSharingLines(sharing) {
   const label = (index) => `轨${index + 1}`;
   const byHost = new Map();
-  for (const { guest, host } of sharing.borrowed) {
-    if (!byHost.has(host)) byHost.set(host, []);
-    byHost.get(host).push(guest);
+  for (const { guest, host, hostTracks } of sharing.borrowed) {
+    const hosts = (hostTracks ?? [host]).map(label).join('、');
+    if (!byHost.has(hosts)) byHost.set(hosts, []);
+    byHost.get(hosts).push(guest);
   }
   const lines = [];
   for (const [host, guests] of byHost) {
-    lines.push(`借道：${guests.map(label).join('、')} → ${label(host)}`);
+    lines.push(`借道：${guests.map(label).join('、')} → ${host}`);
   }
   if (sharing.collector.length >= 2) {
     lines.push(`借道：${sharing.collector.map(label).join('、')} 合成一条收集轨`);
@@ -1775,7 +1898,7 @@ function renderSmartResult(result) {
         .map((lane) => `${lane.z}←${lane.hostZ}`)
         .join('、');
       const more = ride.count > 6 ? ` 等 ${ride.count} 条` : '';
-      const longest = Math.max(...ride.lanes.map((lane) => lane.rows ?? 1));
+      const longest = ride.lanes.reduce((max, lane) => Math.max(max, lane.rows ?? 1), 1);
       lines.push(
         `轨道取电：${ride.count} 条轨道从相邻轨道取电（Z ${shown}${more}），最长跨 ${longest} 行，每行多 1 红石 tick 已计入`,
       );
@@ -1805,7 +1928,7 @@ function renderIssues(result) {
   const bySeverity = new Map(ISSUE_GROUPS.map((group) => [group.severity, []]));
   let actionable = 0;
   for (const warning of warnings) {
-    const severity = warnSeverity(warning.code) === 'warn' ? 'warn' : 'info';
+    const severity = warnSeverity(warning) === 'warn' ? 'warn' : 'info';
     if (severity === 'warn') actionable++;
     const items = bySeverity.get(severity);
     if (items.length < WARNING_DISPLAY_LIMIT) items.push(warning);
@@ -1860,7 +1983,13 @@ function renderTrackChips(result) {
     chip.type = 'button';
     chip.className = 'pill-tag';
     chip.textContent =
-      index < 0 ? '合并主线' : track?.name ? `${index + 1} ${track.name}` : `音轨 ${index + 1}`;
+      result.playbackMode === 'command'
+        ? '命令播放器'
+        : index < 0
+          ? '合并主线'
+          : track?.name
+            ? `${index + 1} ${track.name}`
+            : `音轨 ${index + 1}`;
     chip.title = `跳到 z${z} 行`;
     chip.addEventListener('click', () => focusPreviewCell(x, z));
     box.append(chip);
@@ -1899,10 +2028,13 @@ function renderAssignmentTable(containerId, result) {
   const sharing = result.laneSharing ?? result.smartSelection?.laneSharing;
   const hostOfGuest = new Map();
   const guestsOfHost = new Map();
-  for (const { guest, host } of sharing?.borrowed ?? []) {
-    hostOfGuest.set(guest, host);
-    if (!guestsOfHost.has(host)) guestsOfHost.set(host, []);
-    guestsOfHost.get(host).push(guest);
+  for (const { guest, host, hostTracks } of sharing?.borrowed ?? []) {
+    const hosts = hostTracks && hostTracks.length > 0 ? hostTracks : [host];
+    hostOfGuest.set(guest, hosts);
+    for (const h of hosts) {
+      if (!guestsOfHost.has(h)) guestsOfHost.set(h, []);
+      guestsOfHost.get(h).push(guest);
+    }
   }
   const collectors = new Set(sharing?.collector ?? []);
 
@@ -1918,7 +2050,8 @@ function renderAssignmentTable(containerId, result) {
     if (info.octaveOffset !== 0) notes.push(`整轨${info.octaveOffset > 0 ? '升' : '降'}八度`);
     if (info.outsideNotes > 0) notes.push(`${info.outsideNotes} 个音单独移调`);
     if (info.effective === 'drums') notes.push('鼓通道按音符映射');
-    if (hostOfGuest.has(info.trackIndex)) notes.push(`借轨到轨${hostOfGuest.get(info.trackIndex) + 1}`);
+    const hosts = hostOfGuest.get(info.trackIndex);
+    if (hosts) notes.push(`借轨到${hosts.map((index) => `轨${index + 1}`).join('、')}`);
     const guests = guestsOfHost.get(info.trackIndex);
     if (guests) notes.push(`收拢轨${guests.map((index) => index + 1).join('、')}`);
     if (collectors.has(info.trackIndex)) notes.push('合成收集轨');
@@ -1955,10 +2088,8 @@ async function runCheck() {
   if (!state.midiPath) return;
   const job = beginJob('check');
   if (!job) return;
-  checkedSignature = null;
+  clearCheck();
   $('checkSummary').textContent = stageText.read;
-  $('issueList').replaceChildren();
-  $('smartResult').style.display = 'none';
   const canApply = () => !job.cancelling && job.signature === generationSignature();
 
   try {
@@ -1970,6 +2101,8 @@ async function runCheck() {
       state.midiRevision,
     );
     if (!canApply()) return;
+    state.checkedResult = result;
+    latestDevResult = result;
     if (!result.success) {
       $('smartResult').style.display = 'none';
       $('checkSummary').textContent = '这一遍没能跑完。';
@@ -1998,6 +2131,7 @@ async function runCheck() {
     renderAssignmentTable('assignmentTable', result);
     // The canvas measures its container, so this runs after the step is on screen.
     renderPreview(result);
+    requestAnimationFrame(syncScrollHint);
     if (!result.warnings?.length) notify('没有发现问题，可以生成');
   } catch (error) {
     if (!canApply()) return;
@@ -2006,6 +2140,7 @@ async function runCheck() {
     playFailure();
   } finally {
     finishJob(job);
+    refreshDev();
     if (!job.cancelling && job.signature !== generationSignature() && state.step === 6) {
       void runCheck();
     }
@@ -2018,11 +2153,22 @@ for (const id of ['showGrid', 'showNotes']) {
   $(id).addEventListener('change', () => renderPreview());
 }
 
+let zoomFrame = 0;
+$('previewZoom').addEventListener('input', (event) => {
+  state.previewScale = scaleForCell(event.target.valueAsNumber);
+  if (zoomFrame) return;
+  zoomFrame = requestAnimationFrame(() => {
+    zoomFrame = 0;
+    renderPreview();
+  });
+});
+
 (() => {
   const wrap = $('canvasWrap');
   let dragging = null;
   wrap.addEventListener('pointerdown', (event) => {
-    dragging = { x: event.clientX, z: event.clientY };
+    if (dragging || event.button !== 0) return;
+    dragging = { id: event.pointerId, x: event.clientX, z: event.clientY };
     wrap.setPointerCapture(event.pointerId);
   });
   // Panning redraws the whole schematic, which on a long song takes longer than the gap
@@ -2038,19 +2184,20 @@ for (const id of ['showGrid', 'showNotes']) {
     pending = null;
   };
   wrap.addEventListener('pointermove', (event) => {
-    if (!dragging) return;
+    if (dragging?.id !== event.pointerId) return;
     // Moving the mouse right should move the drawing right, hence the negative delta.
     const dx = dragging.x - event.clientX;
     const dz = dragging.z - event.clientY;
-    dragging = { x: event.clientX, z: event.clientY };
+    dragging.x = event.clientX;
+    dragging.z = event.clientY;
     pending = { x: (pending?.x ?? 0) + dx, z: (pending?.z ?? 0) + dz };
     if (!frame) frame = requestAnimationFrame(flush);
   });
-  const stop = () => {
-    dragging = null;
+  const stop = (event) => {
+    if (dragging?.id === event.pointerId) dragging = null;
   };
   wrap.addEventListener('pointerup', stop);
-  wrap.addEventListener('pointercancel', stop);
+  wrap.addEventListener('lostpointercapture', stop);
 
   // The wheel scrolls the drawing sideways, which is the useful axis now that there is no
   // zoom to spend it on and songs are long rather than tall. A horizontal wheel, or a
@@ -2070,6 +2217,7 @@ for (const id of ['showGrid', 'showNotes']) {
   wrap.addEventListener(
     'wheel',
     (event) => {
+      if (!event.deltaX && !event.shiftKey) return;
       event.preventDefault();
       wheelPending += event.deltaX !== 0 ? event.deltaX : event.deltaY;
       if (!wheelFrame) wheelFrame = requestAnimationFrame(flushWheel);
@@ -2116,32 +2264,56 @@ function seekPreview(clientX) {
   const position = previewPosition();
   if (!position) return;
   const box = track.getBoundingClientRect();
+  if (box.width <= 0) return;
   const fraction = Math.max(0, Math.min(1, (clientX - box.left) / box.width));
   const target = fraction * Math.max(0, position.total - position.columns);
   panPreview((target - position.x0) * position.cell, 0);
 }
 
 document.addEventListener('preview:drawn', syncPreviewScroll);
-window.addEventListener('resize', syncPreviewScroll);
+let resizeFrame = 0;
+window.addEventListener('resize', () => {
+  if (state.step !== 6 || resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0;
+    if (state.step === 6) {
+      renderPreview();
+      syncScrollHint();
+    }
+  });
+});
 
 (() => {
   const track = $('previewScroll');
-  let dragging = false;
+  let pointer = null;
+  let frame = 0;
+  let clientX = 0;
+  const seek = (event) => {
+    clientX = event.clientX;
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      seekPreview(clientX);
+    });
+  };
   track.addEventListener('pointerdown', (event) => {
-    dragging = true;
+    if (pointer !== null || event.button !== 0) return;
+    pointer = event.pointerId;
     track.dataset.dragging = 'true';
-    track.setPointerCapture(event.pointerId);
-    seekPreview(event.clientX);
+    track.setPointerCapture(pointer);
+    seek(event);
   });
   track.addEventListener('pointermove', (event) => {
-    if (dragging) seekPreview(event.clientX);
+    if (event.pointerId === pointer) seek(event);
   });
-  const stop = () => {
-    dragging = false;
+  const endScrollDrag = (event) => {
+    if (event.pointerId !== pointer) return;
+    pointer = null;
     delete track.dataset.dragging;
   };
-  track.addEventListener('pointerup', stop);
-  track.addEventListener('pointercancel', stop);
+  track.addEventListener('pointerup', endScrollDrag);
+  track.addEventListener('pointercancel', endScrollDrag);
+  track.addEventListener('lostpointercapture', endScrollDrag);
 })();
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -2191,7 +2363,7 @@ function devSnapshot() {
 
 /** The last generation result, trimmed to what is worth reading in a drawer. */
 function devResult() {
-  const result = state.result;
+  const result = latestDevResult ?? state.result ?? state.checkedResult;
   if (!result) return null;
   const warningCounts = {};
   for (const warning of result.warnings ?? []) {
@@ -2250,7 +2422,7 @@ function clearDevMeasure(message = '') {
 const SHARE_OUTCOME_TEXT = {
   applied: '借道已应用',
   outranked: '借道未采用（合并后听距更近）',
-  'not-narrower': '借道未生效（实测听距没有变近）',
+  'not-narrower': '借道未生效（轨道未减少或超出听距预算）',
   merged: '借道未生效（已强制合并成一条主线）',
   'no-sparse': '借道未尝试（合并后没有音符很少的轨道）',
   'no-plan': '借道未尝试（没有可借的轨道）',
@@ -2260,6 +2432,12 @@ const SHARE_OUTCOME_TEXT = {
 
 /** One line: the box, how many Minecraft tracks it needs, and the cost of the song. */
 function measureText(measure) {
+  if (state.backend === 'command') {
+    return (
+      `命令播放器 · X ${measure.size.x} × Y ${measure.size.y} × Z ${measure.size.z} · ` +
+      `${measure.blockCount} 个方块 · 源音轨 ${measure.sourceTrackCount} 条 · ${measure.elapsedMs} ms`
+    );
+  }
   const merge = MERGE_MODE_TEXT[measure.mergeMode] ?? measure.mergeMode;
   const parts = [
     `X ${measure.size.x} × Y ${measure.size.y} × Z ${measure.size.z}`,
@@ -2296,10 +2474,6 @@ function measureText(measure) {
 
 async function runDevMeasure() {
   if (!isDevMode() || !state.midiPath) return;
-  if (state.backend === 'command') {
-    clearDevMeasure('命令播放后端：没有轨道排布，X / Y / Z 与轨道数不适用');
-    return;
-  }
   const token = ++devMeasureToken;
   const element = $('devMeasure');
   if (element) element.textContent = '测量布局…';
@@ -2317,7 +2491,10 @@ async function runDevMeasure() {
 
 window.addEventListener('devmode:changed', () => scheduleDevMeasure(0));
 
-registerDev({ snapshot: devSnapshot, actions: { remeasure: applySmartSelection, check: runCheck } });
+registerDev({
+  snapshot: devSnapshot,
+  actions: { remeasure: () => applySmartSelection({ explicit: true }), check: runCheck },
+});
 initDevMode(api);
 
 // A renderer failure is exactly what this mode exists to make visible.
@@ -2338,7 +2515,6 @@ setImportView('empty');
 syncSummary();
 syncOutputText();
 syncPackReminderButton();
-goStep(1);
 
 // Remembered choices arrive after the first paint: neither one changes the first screen,
 // and waiting for them would delay the window for a file read.
@@ -2346,6 +2522,7 @@ if (typeof api.getPreferences === 'function') {
   void api
     .getPreferences()
     .then((preferences) => {
+      if (prefsVersion > 0) return;
       state.prefs = preferences;
       syncPackReminderButton();
     })

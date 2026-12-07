@@ -11,6 +11,15 @@ import { chooseOctaveOffset, mapDrumNote, mapPitchToInstrument } from '../src/co
 const notes = (...midis: number[]): Array<{ midi: number }> => midis.map((midi) => ({ midi }));
 
 describe('whole-track octave fit', () => {
+  it('finds a three-octave fit for a low bell part', () => {
+    expect(chooseOctaveOffset(notes(48, 53), 'bell')).toEqual({ offset: 3, outside: 0 });
+  });
+
+  it('keeps extended-mode drum fallbacks out of the five resource-pack slots', () => {
+    expect(mapDrumNote(34, 'Bell')?.instrument).toBe('bell');
+    expect(mapDrumNote(34, 'Bell', true)?.instrument).toBe('chime');
+    expect(mapDrumNote(56, 'Bell', true)?.instrument).toBe('cow_bell');
+  });
   it('leaves a track that already fits alone', () => {
     expect(chooseOctaveOffset(notes(60, 67, 74), 'harp')).toEqual({ offset: 0, outside: 0 });
   });
@@ -99,8 +108,7 @@ describe('drum note mapping', () => {
     expect(mapDrumNote(36)).toMatchObject({ instrument: 'basedrum', note: 0 });
   });
 
-  it('uses the track title for cow bell', () => {
-    expect(mapDrumNote(56, 'Cow Bell - Soul Sand')).toMatchObject({ instrument: 'cow_bell' });
-    expect(mapDrumNote(56, 'Drums')).toBeNull();
+  it('maps the standard cowbell key to a cow bell at note 0', () => {
+    expect(mapDrumNote(56)).toMatchObject({ instrument: 'cow_bell', note: 0 });
   });
 });

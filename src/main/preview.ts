@@ -5,9 +5,8 @@ import type { PreviewData } from './types';
 /**
  * The top-down preview the renderer draws.
  *
- * Wire, repeaters and note blocks all live on one layer, so the preview cannot be
- * layered by Y. It is split by block type instead and the frontend stacks the
- * layers as floor, then wire, then note blocks.
+ * Each X/Z cell has separate base, wire and note layers. This also represents
+ * dust on the raised stone spine beside the notes.
  */
 
 const EMPTY_LAYER: Readonly<Record<number, string>> = Object.freeze({});
@@ -47,12 +46,14 @@ export function buildPreview(slices: ReturnType<typeof sliceRegions>, topDown = 
   let minZ = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let maxZ = Number.NEGATIVE_INFINITY;
-  let maxY = 0;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
   for (const s of slices) {
     minX = Math.min(minX, s.position.x);
     minZ = Math.min(minZ, s.position.z);
     maxX = Math.max(maxX, s.position.x + s.size.x);
     maxZ = Math.max(maxZ, s.position.z + s.size.z);
+    minY = Math.min(minY, s.position.y);
     maxY = Math.max(maxY, s.position.y + s.size.y);
   }
   const width = maxX - minX;
@@ -70,8 +71,8 @@ export function buildPreview(slices: ReturnType<typeof sliceRegions>, topDown = 
     for (const b of s.blocks) {
       const gx = s.position.x + b.pos.x - minX;
       const gz = s.position.z + b.pos.z - minZ;
+      if (b.pos.x < 0 || b.pos.x >= s.size.x || b.pos.z < 0 || b.pos.z >= s.size.z) continue;
       const idx = gz * width + gx;
-      if (idx < 0 || idx >= width * depth) continue;
       const layer =
         b.block === 'minecraft:redstone_wire' || b.block === 'minecraft:repeater'
           ? wireCells
@@ -80,9 +81,10 @@ export function buildPreview(slices: ReturnType<typeof sliceRegions>, topDown = 
             : baseCells;
       // Command mode is vertically packed; show its topmost block at each X/Z.
       if (layer === baseCells && topDown) {
-        if (b.pos.y >= (baseHeights[idx] ?? -Infinity)) {
+        const y = s.position.y + b.pos.y;
+        if (y >= (baseHeights[idx] ?? -Infinity)) {
           layer[idx] = b.block;
-          baseHeights[idx] = b.pos.y;
+          baseHeights[idx] = y;
         }
       } else if (layer[idx] === undefined) layer[idx] = b.block;
       if (layer === wireCells && b.block === 'minecraft:repeater') {
@@ -97,7 +99,7 @@ export function buildPreview(slices: ReturnType<typeof sliceRegions>, topDown = 
     for (const cell of Object.values(layer)) blocks.add(cell);
   }
   return {
-    size: { x: width, y: maxY, z: depth },
+    size: { x: width, y: maxY - minY, z: depth },
     origin: { x: minX, z: minZ },
     wireCells,
     repeaterDelays,

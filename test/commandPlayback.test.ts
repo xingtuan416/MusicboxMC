@@ -8,8 +8,10 @@ import {
   commandChainPosition,
   COMMAND_STRUCTURE_WARNING_BLOCKS,
 } from '../src/core/command';
+import { buildPlayer } from '../src/core/command/player';
 import { buildLitematic, parseLitematic, blockIndex, type RegionData } from '../src/core/litematic/build';
 import { TagType, nbt, type NbtCompound } from '../src/core/nbt/tag';
+import type { Vec3 } from '../src/core/layout/types';
 import { generate, generateToFile } from '../src/main/service';
 import type { SongModel } from '../src/core/midi/types';
 import { mapPitch } from '../src/core/palette/pitchMap';
@@ -23,6 +25,122 @@ function stackedSong(ticks: number[]): SongModel {
     tracks: [{ instrument: 'piano', notes: ticks.map((tick, i) => ({ tick, midi: 48 + (i % 24) })) }],
   });
 }
+
+function expectClearControls(region: RegionData, start: Vec3, stop: Vec3): void {
+  const key = ({ x, y, z }: Vec3) => `${x},${y},${z}`;
+  const blocks = new Map(region.blocks.map((block) => [key(block), block.state]));
+  expect(blocks.size).toBe(region.blocks.length);
+  const entities = region.tileEntities!.map((entity) => ({
+    x: number(entity, 'x'),
+    y: number(entity, 'y'),
+    z: number(entity, 'z'),
+  }));
+  expect(new Set(entities.map(key)).size).toBe(entities.length);
+  const axes = ['x', 'y', 'z'] as const;
+  expect(
+    [...region.blocks, ...entities].every((pos) =>
+      axes.every((axis) => pos[axis] >= 0 && pos[axis] < region.size[axis]),
+    ),
+  ).toBe(true);
+
+  const startLocal = {
+    x: start.x - region.position.x,
+    y: start.y - region.position.y,
+    z: start.z - region.position.z,
+  };
+  const stopLocal = {
+    x: stop.x - region.position.x,
+    y: stop.y - region.position.y,
+    z: stop.z - region.position.z,
+  };
+  for (const control of [startLocal, stopLocal]) {
+    expect(blocks.get(key(control))?.name).toBe('minecraft:command_block');
+    expect(blocks.get(key({ ...control, z: control.z + 1 }))).toMatchObject({
+      name: 'minecraft:stone_button',
+      properties: { face: 'wall', facing: 'south' },
+    });
+    const front = blocks.get(key({ ...control, z: control.z + 2 }));
+    expect(front?.name ?? 'minecraft:air').toBe('minecraft:air');
+  }
+  expect(blocks.get(key({ ...stopLocal, y: stopLocal.y + 1 }))).toMatchObject({
+    name: 'minecraft:oak_sign',
+    properties: { rotation: '0' },
+  });
+  expect(blocks.get(key({ ...startLocal, x: startLocal.x - 1 }))).toMatchObject({
+    name: 'minecraft:oak_wall_sign',
+    properties: { facing: 'west' },
+  });
+}
+
+it('leaves open air in front of both controls on a short song', () => {
+  const { info, region } = buildCommandPlayback(stackedSong([0, 0]));
+  expect(info.distinctVoices).toBe(2);
+  expectClearControls(region, info.start, info.stop);
+});
+
+it('faces the Stop sign south toward the player at its button', () => {
+  const { region } = buildCommandPlayback(stackedSong([0]));
+  const stopSign = region.blocks.find((block) => block.state.name === 'minecraft:oak_sign');
+  expect(stopSign?.state.properties?.rotation).toBe('0');
+});
+
+it('folds both chains without blocking the controls and keeps the final power command relative to the clock', () => {
+  const start = { x: 0, y: 1, z: 0 };
+  const stop = { x: 8, y: 1, z: 1 };
+  const clock = commandChainPosition(0);
+  const power = { ...clock, x: clock.x - 1 };
+  const commands = Array.from({ length: 1_200 }, () => 'say frame');
+  const result = buildPlayer({
+    commands: Array.from({ length: 1_200 }, () => 'say playback'),
+    power,
+    controls: [
+      { pos: start, label: 'Start', commands },
+      { pos: stop, label: 'Stop', commands: ['say stop', ''] },
+    ],
+  });
+  expect(result.size.x).toBeLessThan(40);
+  expect(result.size.z).toBeLessThan(70);
+  expectClearControls(
+    { position: result.min, size: result.size, blocks: result.blocks, tileEntities: result.entities },
+    start,
+    stop,
+  );
+  const lastStart = result.entities.find((entity) => {
+    const command = entity.value.get('Command');
+    return command?.type === TagType.String && command.value.endsWith('redstone_block');
+  });
+  expect(lastStart).toBeDefined();
+  const command = lastStart!.value.get('Command')!.value as string;
+  const offsets = command
+    .split(' ')
+    .slice(1, 4)
+    .map((value) => Number(value.slice(1)));
+  expect(
+    offsets.map((delta, i) => {
+      const axis = (['x', 'y', 'z'] as const)[i]!;
+      return Number(lastStart!.value.get(axis)!.value) + result.min[axis] + delta;
+    }),
+  ).toEqual([power.x, power.y, power.z]);
+});
+
+it('anchors the Start bootstrap and wall sign to the supplied control position', () => {
+  const start = { x: -2, y: 2, z: -2 };
+  const stop = { x: 8, y: 1, z: 1 };
+  const clock = commandChainPosition(0);
+  const result = buildPlayer({
+    commands: ['say playback'],
+    power: { ...clock, x: clock.x - 1 },
+    controls: [
+      { pos: start, label: 'Start', commands: ['say start', 'say bootstrap', '', ''] },
+      { pos: stop, label: 'Stop', commands: ['say stop', ''] },
+    ],
+  });
+  expectClearControls(
+    { position: result.min, size: result.size, blocks: result.blocks, tileEntities: result.entities },
+    start,
+    stop,
+  );
+});
 
 /**
  * `frames` quantised frames with `notesPerFrame` notes each, three game ticks apart.
@@ -115,7 +233,7 @@ describe('command playback', () => {
       seen.add(key);
       if (i) expect(Math.abs(pos.x - prev.x) + Math.abs(pos.y - prev.y) + Math.abs(pos.z - prev.z)).toBe(1);
       expect(pos.x).toBeLessThan(32);
-      expect(pos.z).toBeLessThan(35);
+      expect(pos.z).toBeLessThan(36);
       prev = pos;
     }
   });
@@ -192,7 +310,11 @@ describe('command playback', () => {
     };
     let pos = { ...result.info.clock };
     for (let i = 0; i <= result.info.chainLength; i++) {
-      const local = { x: pos.x - result.region.position.x, y: pos.y, z: pos.z - result.region.position.z };
+      const local = {
+        x: pos.x - result.region.position.x,
+        y: pos.y - result.region.position.y,
+        z: pos.z - result.region.position.z,
+      };
       const block = blocks.get(`${local.x},${local.y},${local.z}`)!;
       expect(block.state.name).toBe(
         i === 0 ? 'minecraft:repeating_command_block' : 'minecraft:chain_command_block',

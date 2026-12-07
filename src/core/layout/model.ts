@@ -1,3 +1,5 @@
+import type { RedstoneLayout, Vec3 } from './types';
+
 /**
  * The redstone circuit model behind the layout.
  *
@@ -15,26 +17,6 @@ export interface TrackNote {
   midi: number;
 }
 
-/**
- * Topology: the main line carries its own repeaters, with note blocks inline.
- *
- *   main:  ... [N] [branch column W] [R(r)] [N] [branch column W] [R(r)] [N] ...  (+X)
- *   chord: the branch column extends a few rows along +/-Z, each row [W][R(r)][N],
- *          structurally identical to the main row.
- *
- * Time model: redstone dust adds no delay per cell; only repeaters delay (1-4
- * redstone ticks, where 1 redstone tick = 2 game ticks = 0.1s at 20 TPS). The gap
- * between two groups is the sum of the repeater delays ahead of the group, and a
- * group fires together because every branch row's repeater uses the same delay as
- * the main row's final repeater.
- *
- * Main-line continuity: a repeater powers a note block, and the powered note block
- * in turn powers the dust behind it, from which the next group's repeaters draw
- * power. A note block conducts only to its immediate neighbours, which is why a
- * chord of up to three notes can be lit by a single note block (see
- * chordRowLayout).
- */
-
 /** 1 redstone tick = 2 game ticks = 0.1s at 20 TPS. */
 export const GAME_TICKS_PER_REDSTONE_TICK = 2;
 
@@ -44,16 +26,10 @@ export const MAX_REPEATER_DELAY = 4;
 /** Full signal strength of redstone dust. */
 export const WIRE_STRENGTH = 15;
 
-/**
- * Maximum number of rows a branch column may extend to one side.
- *
- * Dust d rows away from the powered cell carries 15 - d, and a branch repeater
- * needs an input of at least 1, so d <= 14. This is the physical limit implied by
- * signal strength, not a configured capacity.
- */
+/** Maximum dMax setting, also used by the staged layout's lateral renewal buses. */
 export const MAX_SIDE_ROWS = WIRE_STRENGTH - 1;
 
-/** Most notes one branch column can carry: 1 inline plus MAX_SIDE_ROWS rows on each side. */
+/** Configured ordinary lane limit. A 29-note conveyor uses 15 dust cells. */
 export const MAX_CHORD_NOTES = 2 * MAX_SIDE_ROWS + 1;
 
 /** Convert the user's setting into a column capacity, clamped by signal strength. */
@@ -105,16 +81,90 @@ export interface XPlan {
   isSynchronized(atRt: number): boolean;
 }
 
-/** Horizontal space and zero-delay padding capacity for one note group. */
-export function groupFootprint(gap: number, noteCount: number, needsStartingWire: boolean) {
+/** Each stone carries dust above and can sound one adjacent note on each side. */
+export function conveyorLength(notes: number, layout: RedstoneLayout = 'conveyor'): number {
+  return layout === 'conveyor' && notes > 3 ? Math.ceil(notes / 2) : 0;
+}
+
+/** Longest lateral dust path from the powered center of a classic chord. */
+export function lateralReach(notes: number, layout: RedstoneLayout): number {
+  return layout === 'lateral' && notes > 3 ? Math.floor(notes / 2) : 0;
+}
+
+interface ChordBlocks {
+  wire(x: number, z: number): void;
+  relay(x: number, z: number, delay: number): void;
+  stoneWire(x: number): void;
+  note(index: number, x: number, z: number, path: Vec3[]): void;
+}
+
+/** Place the timing repeaters and notes for one compact group. Returns the first free X. */
+export function placeChord(
+  count: number,
+  x: number,
+  y: number,
+  z: number,
+  delay: number,
+  layout: RedstoneLayout,
+  blocks: ChordBlocks,
+): number {
+  if (lateralReach(count, layout)) {
+    for (let index = 0; index < count; index++) {
+      const row = index % 2 === 0 ? z - index / 2 : z + (index + 1) / 2;
+      blocks.wire(x, row);
+      blocks.relay(x + 1, row, delay);
+      blocks.note(index, x + 2, row, [
+        { x, y, z: row },
+        { x: x + 1, y, z: row },
+      ]);
+    }
+    return x + 3;
+  }
+
+  blocks.relay(x, z, delay);
+  const firstX = x + 1;
+  const columns = conveyorLength(count, layout);
+  if (columns === 0) {
+    blocks.note(0, firstX, z, []);
+    if (count >= 2) blocks.note(1, firstX, z + (count === 2 ? 1 : -1), []);
+    if (count === 3) blocks.note(2, firstX, z + 1, []);
+    return firstX + 1;
+  }
+  for (let column = 0; column < columns; column++) {
+    const noteX = firstX + column;
+    const first = 2 * column;
+    const path = { x: noteX, y: y + 1, z };
+    blocks.stoneWire(noteX);
+    blocks.note(first, noteX, z + 1, [{ ...path }]);
+    if (first + 1 < count) blocks.note(first + 1, noteX, z - 1, [{ ...path }]);
+  }
+  return firstX + columns;
+}
+
+/** A pad slot can share a strength budget with the previous stone run or the next lateral branch. */
+export function groupFootprint(gap: number, needsStartingWire: boolean, previousRun = 0, branchReach = 0) {
   const delay = Math.min(MAX_REPEATER_DELAY, gap);
   const rest = gap - delay;
   const restCells = Math.ceil(rest / MAX_REPEATER_DELAY);
-  const tail = groupTailCells(noteCount);
-  const branchReach = tail === 3 ? chordRows(noteCount) : 0;
-  const lastSlotCap = Math.max(0, Math.min(MAX_PAD_RUN, WIRE_STRENGTH - 1 - branchReach));
   const lead = needsStartingWire && rest > 0 ? 1 : 0;
-  return { delay, rest, restCells, tail, lastSlotCap, lead, noteOffset: lead + restCells + tail - 1 };
+  const lastSlotCap = branchReach
+    ? Math.min(MAX_PAD_RUN, WIRE_STRENGTH - 1 - branchReach - (restCells === 0 ? previousRun : 0))
+    : MAX_PAD_RUN;
+  const firstSlotCap = Math.min(
+    MAX_PAD_RUN,
+    WIRE_STRENGTH - previousRun - lead,
+    restCells === 0 ? lastSlotCap : MAX_PAD_RUN,
+  );
+  return {
+    delay,
+    rest,
+    restCells,
+    lead,
+    firstSlotCap,
+    lastSlotCap,
+    padCapacity: firstSlotCap + (restCells === 0 ? 0 : (restCells - 1) * MAX_PAD_RUN + lastSlotCap),
+    noteOffset: lead + restCells + (branchReach ? 2 : 1),
+  };
 }
 
 export interface XSample {
@@ -127,18 +177,14 @@ export interface XSample {
  * X samples of each group when a track is laid out naturally (no padding), used by
  * index.ts to advance the shared reference line from each track's actual padded position.
  *
- * Mirrors buildTrack's routing exactly: ceil(rest/4) cells of pre-group repeaters, one
- * final-repeater cell and one note cell, plus a single starting dust cell for the first
- * group when rest > 0.
- *
- * A branch column adds one more cell, and **only chords of four or more notes have one**;
- * up to three notes are lit by one hop from the inline note block, so they need no dust
- * to reach the outer rows. `groupTailCells` is what encodes that difference.
+ * Samples anchor the first note of each chord. Its remaining columns consume X
+ * before the next group can begin, including on overflow lanes.
  */
 export function naturalSamples(
   notes: TrackNote[],
   base: number,
   maxNotes: number = MAX_CHORD_NOTES,
+  layout: RedstoneLayout = 'conveyor',
 ): XSample[][] {
   const counts = new Map<number, number>();
   for (const n of notes) {
@@ -147,6 +193,7 @@ export function naturalSamples(
   }
   const rts = [...counts.keys()].sort((a, b) => a - b);
   const lanes: XSample[][] = [];
+  const previousRuns: number[] = [];
   for (const rt of rts) {
     const atRt = rt + base;
     let notesLeft = counts.get(rt)!;
@@ -154,11 +201,18 @@ export function naturalSamples(
       const lane = (lanes[i] ??= []);
       const previous = lane.at(-1);
       const n = Math.min(notesLeft, maxNotes);
-      const footprint = groupFootprint(atRt - (previous?.atRt ?? 0), n, previous === undefined);
+      const previousRun = previousRuns[i] ?? 0;
+      const footprint = groupFootprint(
+        atRt - (previous?.atRt ?? 0),
+        previous === undefined,
+        previousRun,
+        lateralReach(n, layout),
+      );
+      previousRuns[i] = conveyorLength(n, layout);
       lane.push({
         atRt,
-        x: (previous ? previous.x + 1 : 0) + footprint.noteOffset,
-        padCapacity: footprint.lastSlotCap + footprint.restCells * MAX_PAD_RUN,
+        x: (previous ? previous.x + Math.max(1, previousRun) : 0) + footprint.noteOffset,
+        padCapacity: footprint.padCapacity,
       });
       notesLeft -= n;
     }
@@ -166,74 +220,6 @@ export function naturalSamples(
   return lanes;
 }
 
-/** Row of the j-th extra chord note: +1, -1, +2, -2, ... alternating sides. */
-export function branchRow(j: number): { side: 1 | -1; row: number } {
-  return { side: j % 2 === 0 ? 1 : -1, row: Math.floor(j / 2) + 1 };
-}
-
-/** Rows an n-note chord extends to one side. */
-export function chordRows(n: number): number {
-  return n <= 1 ? 0 : Math.ceil((n - 1) / 2);
-}
-
-/** Row of one extra chord note, excluding the inline main-line row. */
-export interface ChordRow {
-  side: 1 | -1;
-  row: number;
-  /** true = lit by the inline note block's **single hop**, so this row gets no dust and no repeater */
-  conducted: boolean;
-}
-
-/**
- * Row layout for the extra notes of a chord.
- *
- * **Up to 3 notes -> single-hop cluster.** One repeater powers the inline (middle)
- * note block, which lights the note blocks on the adjacent rows, so the whole chord
- * fires on the same tick with no dust and no repeaters of its own. The limit is 3
- * because a note block conducts only one hop: in a row [a][b][c][d], powering b
- * lights a and c but not d. The main line still continues +X from the powered
- * (inline) note block.
- *
- * **4 or more notes -> branch mode.** The branch column has to be laid with dust to
- * reach the outer rows, and a cluster would occupy the +/-1 rows and block the
- * column, so from four notes up each extra note gets its own row and its own
- * repeater.
- */
-/**
- * How many cells a group occupies after its pre-group repeaters: one branch-column
- * cell, one repeater cell and one note cell = 3, or - when no branch column is
- * needed - one repeater cell and one note cell = 2.
- *
- * **Only chords of four or more notes get a branch column.** The outer rows must be
- * powered at the same instant, and vertical power transfer needs dust, because any
- * repeater orientation would add delay. Otherwise the final repeater draws its
- * input straight from the block behind it (the previous note block or repeater),
- * and the dust cell in between would be redundant.
- */
-export function groupTailCells(n: number): number {
-  return chordRowLayout(n).some((r) => !r.conducted) ? 3 : 2;
-}
-
-export function chordRowLayout(n: number): ChordRow[] {
-  if (n <= 1) return [];
-  if (n === 2) return [{ side: 1, row: 1, conducted: true }];
-  if (n === 3) {
-    return [
-      { side: -1, row: 1, conducted: true },
-      { side: 1, row: 1, conducted: true },
-    ];
-  }
-  return Array.from({ length: n - 1 }, (_, j) => ({ ...branchRow(j), conducted: false }));
-}
-
-/**
- * How many rows a track's chords use above and below its main line.
- *
- * The two sides are not symmetric: a two-note chord extends only downwards, and a
- * four-note one uses one row upwards but two downwards. Reserving the maximum on both
- * sides wasted a row between every pair of tracks; the layout now needs the real sides
- * so the gap stays at exactly one empty row.
- */
 export interface ChordSides {
   /** Rows above the main line (negative Z). */
   up: number;
@@ -241,27 +227,21 @@ export interface ChordSides {
   down: number;
 }
 
-export function chordSideRows(notes: TrackNote[], maxSideRows: number = MAX_SIDE_ROWS): ChordSides {
+/** Z rows occupied by a chord on each side of the central lane. */
+export function chordDepth(count: number, layout: RedstoneLayout): ChordSides {
+  if (lateralReach(count, layout)) return { up: Math.floor((count - 1) / 2), down: Math.floor(count / 2) };
+  return { up: count >= 3 ? 1 : 0, down: count >= 2 ? 1 : 0 };
+}
+
+/** Reserve the widest chord on a lane after applying its configured split capacity. */
+export function chordSideRows(notes: TrackNote[], maxNotes: number, layout: RedstoneLayout): ChordSides {
   const counts = new Map<number, number>();
   for (const n of notes) {
     const rt = gameTickToRedstone(n.tick);
     counts.set(rt, (counts.get(rt) ?? 0) + 1);
   }
 
-  let up = 0;
-  let down = 0;
-  const capacity = 2 * maxSideRows + 1;
-  for (const count of counts.values()) {
-    for (const row of chordRowLayout(Math.min(count, capacity))) {
-      if (row.side === 1) down = Math.max(down, row.row);
-      else up = Math.max(up, row.row);
-    }
-  }
-  return { up: Math.min(up, maxSideRows), down: Math.min(down, maxSideRows) };
-}
-
-/** Pre-scan a track's widest chord on either side. */
-export function maxChordRows(notes: TrackNote[], maxSideRows: number = MAX_SIDE_ROWS): number {
-  const sides = chordSideRows(notes, maxSideRows);
-  return Math.max(sides.up, sides.down);
+  let peak = 0;
+  for (const count of counts.values()) peak = Math.max(peak, Math.min(count, maxNotes));
+  return chordDepth(peak, layout);
 }

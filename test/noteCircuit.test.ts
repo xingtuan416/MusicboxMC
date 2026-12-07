@@ -134,40 +134,25 @@ describe('note circuit geometry (note blocks inline on the main line, branch rep
     expect(repeaters).toBe(1);
   });
 
-  it('switches to branch mode from 4 notes up, giving each extra note its own row and repeater', () => {
-    const res4 = layout(song([60, 64, 67, 69].map((midi) => ({ tick: 0, midi }))), {
-      config: cfg,
-      regions: DEFAULT_REGIONS,
-    });
-    // Branch rows -1, +1 and +2 each carry dust and a repeater.
-    for (const zRel of [-1, 0, 1, 2]) {
-      expect(at(res4, 0, 2, zRel)?.block).toBe('minecraft:note_block');
-      expect(at(res4, 0, 0, zRel)?.block).toBe('minecraft:redstone_wire');
-      expect(at(res4, 0, 1, zRel)?.block).toBe('minecraft:repeater');
+  it('drives a four-note chord with one repeater and two rows of paired notes', () => {
+    const result = layout(song([60, 64, 67, 69].map((midi) => ({ tick: 0, midi }))));
+    const track = result.tracks[0]!;
+    expect(track.placements.filter((p) => p.block === 'minecraft:repeater')).toHaveLength(1);
+    for (const x of [1, 2]) {
+      expect(at(result, 0, x, 0)?.block).toBe('minecraft:smooth_stone');
+      for (const z of [-1, 1]) expect(at(result, 0, x, z)?.block).toBe('minecraft:note_block');
+      const wire = track.placements.find((p) => p.pos.x === x && p.pos.y === 2 && p.pos.z === 0);
+      expect(wire).toMatchObject({
+        block: 'minecraft:redstone_wire',
+        props: {
+          east: 'side',
+          west: 'side',
+          north: 'none',
+          south: 'none',
+          power: '0',
+        },
+      });
     }
-    expect(at(res4, 0, 2, -2)?.block).toBeUndefined();
-    const repeaters = res4.tracks[0]!.placements.filter((p) => p.block === 'minecraft:repeater').length;
-    expect(repeaters).toBe(4);
-  });
-
-  it('writes dust connections explicitly so the schematic does not load as unconnected dots', () => {
-    const res = layout(song([60, 64, 67, 69].map((midi) => ({ tick: 0, midi }))), {
-      config: cfg,
-      regions: DEFAULT_REGIONS,
-    });
-    const track = res.tracks[0]!;
-    // The upper branch row: its north neighbour is empty and its south neighbour is the
-    // main line. Expressed relative to zBase, because that is what the layout owns.
-    const wire = track.placements.find(
-      (p) => p.block === 'minecraft:redstone_wire' && p.pos.z === track.zBase - 1,
-    );
-    expect(wire?.props).toMatchObject({
-      north: 'none',
-      east: 'side',
-      south: 'side',
-      west: 'none',
-      power: '0',
-    });
   });
 
   it('writes an unpowered schematic: dust at power=0, repeaters and note blocks powered=false', () => {

@@ -51,7 +51,9 @@ export function decideMerge(
   widths: { off: number; share?: number; same?: number; force?: number },
 ): MergeChoice {
   const off: MergeChoice = { mode: 'off', radiusZ: widths.off };
-  if (widths.off < SMART_RADIUS.compact) return off;
+  if (widths.off < SMART_RADIUS.compact) {
+    return widths.share === undefined ? off : { mode: 'share', radiusZ: widths.share };
+  }
 
   const candidates: MergeChoice[] = [];
   const add = (mode: MergeMode, radiusZ: number | undefined): void => {
@@ -67,7 +69,9 @@ export function decideMerge(
   // Stable sort: equal widths keep the preference order above.
   if (audible.length > 0) return [...audible].sort((a, b) => a.radiusZ - b.radiusZ)[0]!;
   if (widths.off <= SMART_RADIUS.audible) return off;
-  return [off, ...candidates].sort((a, b) => a.radiusZ - b.radiusZ)[0]!;
+  return [off, ...candidates].sort(
+    (a, b) => a.radiusZ - b.radiusZ || Number(b.mode === 'share') - Number(a.mode === 'share'),
+  )[0]!;
 }
 
 /**
@@ -127,13 +131,15 @@ export function buildLaneOrder(
 export function midiBounds(
   tracks: readonly TrackSummary[],
   active: ReadonlySet<number>,
+  transpose?: Readonly<Record<number, number>>,
 ): { min: number; max: number } | null {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   for (const track of tracks) {
     if (!active.has(track.index) || track.noteCount === 0 || track.percussion) continue;
-    min = Math.min(min, track.minMidi);
-    max = Math.max(max, track.maxMidi);
+    const semitones = 12 * (transpose?.[track.index] ?? 0);
+    min = Math.min(min, track.minMidi + semitones);
+    max = Math.max(max, track.maxMidi + semitones);
   }
   return min === Number.POSITIVE_INFINITY ? null : { min, max };
 }

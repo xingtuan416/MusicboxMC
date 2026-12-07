@@ -124,7 +124,12 @@ export function planLaneSharing(tracks: readonly ShareTrack[], options: LaneShar
     for (const host of hosts) {
       const hostProfile = hostProfiles.get(host.index);
       if (!hostProfile || !fitsIn(hostProfile, guestProfile, capacity)) continue;
-      const distance = Math.abs(posOf(host.index) - posOf(guest.index));
+      const hostRank = position.get(host.index);
+      const guestRank = position.get(guest.index);
+      const distance =
+        hostRank === undefined || guestRank === undefined
+          ? Number.POSITIVE_INFINITY
+          : Math.abs(hostRank - guestRank);
       if (
         best === null ||
         distance < best.distance ||

@@ -8,7 +8,11 @@ export interface FatalActions {
 /** Report a fatal exception, then terminate instead of continuing with unknown state. */
 export function handleFatalException(error: unknown, actions: FatalActions): void {
   const message = error instanceof Error ? error.stack || error.message : String(error);
-  actions.notify(`[主进程异常] ${error instanceof Error ? error.message : message}`);
+  try {
+    actions.notify(`[主进程异常] ${error instanceof Error ? error.message : message}`);
+  } catch {
+    // The renderer may have closed before the exception was reported.
+  }
   try {
     actions.showError('MusicboxMC 主进程异常', `应用将退出以避免继续在未知状态下运行。\n\n${message}`);
   } catch {

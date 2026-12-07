@@ -1,7 +1,7 @@
 import type { BlockOverrides } from '../core/palette/blockTable';
 import type { InstrumentMode } from '../core/palette/assignment';
 import type { NoteBlockInstrument } from '../core/palette/instruments';
-import type { LayoutResult, LayoutWarning, TrackInstrumentInfo } from '../core/layout/types';
+import type { LayoutResult, LayoutWarning, RedstoneLayout, TrackInstrumentInfo } from '../core/layout/types';
 import type { SpeedRow } from '../core/tempo/speed';
 import type { CommandPlaybackInfo } from '../core/command';
 import type { LeadBasis } from '../core/arrangement/prominence';
@@ -28,7 +28,7 @@ export type SmartCategory = 'pure-harp' | 'single-instrument' | 'multi-instrumen
 export interface LaneSharingInfo {
   /** One array per shared lane: the host first, then its guests. */
   groups: number[][];
-  borrowed: Array<{ guest: number; host: number }>;
+  borrowed: Array<{ guest: number; host: number; hostTracks?: number[] }>;
   /** Sparse tracks folded onto a new lane of their own. */
   collector: number[];
   /** Sparse tracks that could not be folded and kept their own lane. */
@@ -163,6 +163,8 @@ export interface SmartPlanResult {
 export interface GenerateOptions {
   baseTps?: number;
   dMax?: number;
+  /** Chord topology used by redstone playback. */
+  redstoneLayout?: RedstoneLayout;
   outOfRange?: 'warn' | 'clamp' | 'octave' | 'drop';
   /**
    * Instrument mode. `extended` (the default) keeps the five-slot piano range and
@@ -380,5 +382,5 @@ export interface GenerateResult extends AnalyzeResult {
   regions: RegionSummary[];
   preview: PreviewData;
   /** Layout-space start and center row of each redstone lane. */
-  previewLanes?: Array<{ trackIndex: number; x: number; z: number }>;
+  previewLanes?: Array<{ trackIndex: number; sourceIndices: number[]; x: number; z: number }>;
 }

@@ -28,11 +28,13 @@ function run(request: SongRequest): Extract<SongReply, { value: unknown }>['valu
     return { ...result, sourceRevision: revision };
   }
   if (kind === 'plan') {
+    checked = undefined;
     const plan = planSmartSelection(path, options);
     sourceRevision(path, revision);
     return plan;
   }
   if (kind === 'measure') {
+    checked = undefined;
     const measure = measureLayout(path, options);
     sourceRevision(path, revision);
     return measure;

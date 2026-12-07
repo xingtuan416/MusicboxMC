@@ -1,73 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LAYOUT_CONFIG, layout } from '../src/core/layout/index';
 import { DEFAULT_REGIONS } from '../src/core/palette/pitchMap';
-import {
-  branchRow,
-  buildTrack,
-  chordRowLayout,
-  chordRows,
-  MAX_CHORD_NOTES,
-  MAX_SIDE_ROWS,
-} from '../src/core/layout/track';
+import { conveyorLength, buildTrack, MAX_CHORD_NOTES, MAX_SIDE_ROWS } from '../src/core/layout/track';
 import { song } from './helpers/song';
 
 const cfg = { ...DEFAULT_LAYOUT_CONFIG };
 
-describe('branchRow / chordRows (branch row assignment)', () => {
-  it('alternates sides as +1, -1, +2, -2, ...', () => {
-    expect([0, 1, 2, 3, 4, 5].map(branchRow)).toEqual([
-      { side: 1, row: 1 },
-      { side: -1, row: 1 },
-      { side: 1, row: 2 },
-      { side: -1, row: 2 },
-      { side: 1, row: 3 },
-      { side: -1, row: 3 },
-    ]);
-  });
-
-  it('computes chordRows as the rows reached to one side, ceil((n-1)/2)', () => {
-    expect(chordRows(0)).toBe(0);
-    expect(chordRows(1)).toBe(0);
-    expect(chordRows(2)).toBe(1);
-    expect(chordRows(3)).toBe(1);
-    expect(chordRows(4)).toBe(2);
-    expect(chordRows(29)).toBe(14);
-  });
-
-  it('derives column capacity from signal strength: 1 inline plus MAX_SIDE_ROWS rows on each side', () => {
+describe('conveyor capacity', () => {
+  it('uses the inline cell for up to three notes, then one stone per pair', () => {
+    expect([1, 2, 3, 4, 5, 6, 29].map((count) => conveyorLength(count))).toEqual([0, 0, 0, 2, 3, 3, 15]);
     expect(MAX_SIDE_ROWS).toBe(14);
-    expect(MAX_CHORD_NOTES).toBe(2 * MAX_SIDE_ROWS + 1);
-  });
-});
-
-describe('chordRowLayout (single hop up to 3 notes, branch rows from 4)', () => {
-  it('n=1: only the inline note', () => {
-    expect(chordRowLayout(1)).toEqual([]);
-  });
-
-  it('n=2 and n=3: all rows are conducted, with no dust and no repeaters', () => {
-    expect(chordRowLayout(2)).toEqual([{ side: 1, row: 1, conducted: true }]);
-    expect(chordRowLayout(3)).toEqual([
-      { side: -1, row: 1, conducted: true },
-      { side: 1, row: 1, conducted: true },
-    ]);
-    for (const n of [2, 3]) {
-      for (const r of chordRowLayout(n)) expect(r.conducted).toBe(true);
-    }
-  });
-
-  it('n>=4: all rows are branch rows with their own repeater, ordered +1,-1,+2,-2, ...', () => {
-    const rows = chordRowLayout(4);
-    expect(rows.every((r) => !r.conducted)).toBe(true);
-    expect(rows.map((r) => r.side * r.row)).toEqual([1, -1, 2]);
-  });
-
-  it('never exceeds chordRows on one side, keeping the Z span unchanged', () => {
-    for (let n = 2; n <= 29; n++) {
-      const rows = chordRowLayout(n);
-      expect(Math.max(...rows.map((r) => r.row))).toBe(chordRows(n));
-      expect(rows.length).toBe(n - 1);
-    }
+    expect(MAX_CHORD_NOTES).toBe(29);
   });
 });
 

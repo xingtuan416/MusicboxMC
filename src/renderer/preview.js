@@ -45,7 +45,7 @@ const REGION_COLORS = ['#c97962', '#c29a65', '#879b79', '#ad8971', '#c58f9c', '#
  * screen plus a little scroll room. Tiles hold nothing that cannot be redrawn from the
  * preview data, so the cache only has to be big enough to make a drag cheap.
  */
-const TILE_LIMIT = 16;
+const MIN_TILE_LIMIT = 16;
 
 /** Oldest first: the first key is the one to drop. */
 const tileCache = new Map();
@@ -80,7 +80,7 @@ function previewCounts(preview) {
 function regionOfRow(res, z) {
   for (let i = 0; i < res.regions.length; i++) {
     const r = res.regions[i];
-    if (z >= r.position.z && z < r.position.z + r.size.z) return i;
+    if (r.trackIndex !== -2 && z >= r.position.z && z < r.position.z + r.size.z) return i;
   }
   return -1;
 }
@@ -135,12 +135,12 @@ function mainRowOf(preview) {
   if (!width) return 0;
   let bestRow = 0;
   let bestCount = 0;
-  for (let row = 0; row < preview.size.z; row += 1) {
-    let count = 0;
-    for (let col = 0; col < width; col += 1) {
-      if (preview.noteCells[row * width + col]) count += 1;
-    }
-    if (count > bestCount) {
+  const counts = new Map();
+  for (const key of Object.keys(preview.noteCells)) {
+    const row = Math.floor(Number(key) / width);
+    const count = (counts.get(row) ?? 0) + 1;
+    counts.set(row, count);
+    if (count > bestCount || (count === bestCount && row < bestRow)) {
       bestCount = count;
       bestRow = row;
     }
@@ -241,6 +241,7 @@ function drawCells(ctx, options) {
       ctx.fill();
     }
   }
+  ctx.lineWidth = 1;
 
   // Repeaters: drawn as a clear input -> delay -> output module so direction and delay
   // setting are readable at a glance.
@@ -331,6 +332,7 @@ function drawCells(ctx, options) {
   }
 
   // Note blocks: wooden body, clear note glyph and a timbre stripe along the bottom.
+  ctx.lineWidth = 1;
   if (showNotes) {
     for (let gz = gz0; gz < gz1; gz += 1) {
       for (let gx = gx0; gx < gx1; gx += 1) {
@@ -407,6 +409,7 @@ function drawCells(ctx, options) {
       ctx.stroke();
     }
   }
+  ctx.lineWidth = 1;
 }
 
 /**
@@ -483,7 +486,7 @@ function tileArt(preview, tile, art) {
  * moves the picture instead of redrawing it. Only the ruler, the gutter and the selection
  * ring are drawn per frame.
  */
-function renderPreview(res = state.generated) {
+function renderPreview(res = state.checkedResult) {
   const canvas = $('canvas');
   const hint = $('previewHint');
   const wrap = $('canvasWrap');
@@ -493,15 +496,21 @@ function renderPreview(res = state.generated) {
   // to know what it is drawing. It used to be assigned only by the previous renderer's
   // orchestrator, which this interface does not load, so it stayed undefined and every one
   // of those actions returned without doing anything: dragging and the wheel were dead.
-  state.generated = res;
-  $('previewDescription').textContent =
-    res?.playbackMode === 'command'
-      ? '命令播放器 · 立体结构俯视图'
-      : '向右是时间，向下是音轨排布。进游戏后沿主轨行向东跟随播放。';
+  state.checkedResult = res;
+  const isCommand = res?.playbackMode === 'command';
+  $('previewTitle').textContent = isCommand ? '命令播放器' : '红石布线';
+  $('previewDescription').textContent = isCommand
+    ? '命令播放器 · 立体结构俯视图'
+    : '向右是时间，向下是音轨排布。拖动画布或按 Shift 滚轮可横移。';
+  const notesToggle = $('showNotes').closest('label');
+  if (notesToggle) notesToggle.hidden = isCommand;
 
   if (!preview || preview.size.x === 0) {
     canvas.width = 0;
     canvas.height = 0;
+    fittedFor = null;
+    tileCache.clear();
+    tileOwner = null;
     hint.textContent = '尚未生成电路。';
     $('legend').replaceChildren();
     legendFor = null;
@@ -509,6 +518,7 @@ function renderPreview(res = state.generated) {
     $('previewRegions').textContent = '—';
     $('previewTracks').textContent = '—';
     $('previewBlocks').textContent = '—';
+    document.dispatchEvent(new CustomEvent('preview:drawn'));
     return;
   }
 
@@ -516,8 +526,9 @@ function renderPreview(res = state.generated) {
   if (isNewResult) {
     fittedFor = res;
     state.previewFocus = null;
+    state.previewScale = scaleForCell(READABLE_CELL);
+    $('previewZoom').value = String(READABLE_CELL);
   }
-  state.previewScale = scaleForCell(READABLE_CELL);
 
   const { x, z } = preview.size;
   const dpr = window.devicePixelRatio || 1;
@@ -556,6 +567,7 @@ function renderPreview(res = state.generated) {
   // changes where they land, never what they contain. Anything that changes what a cell
   // looks like invalidates all of them.
   const { span, tiles } = tilesForView({ view, width: w, height: h, cell: CELL, grid: { x, z } });
+  const tileLimit = Math.max(MIN_TILE_LIMIT, tiles.length * 2);
   const deviceSize = Math.max(1, Math.round(span * CELL * dpr));
   const scale = deviceSize / (span * CELL);
   const signature = [CELL, detail ? 1 : 0, gap, showNotes ? 1 : 0, showGrid ? 1 : 0, deviceSize, dpr].join(
@@ -587,7 +599,7 @@ function renderPreview(res = state.generated) {
       image = tileArt(preview, tile, art);
       tileBuilds += 1;
       tileCache.set(key, image);
-      while (tileCache.size > TILE_LIMIT) {
+      while (tileCache.size > tileLimit) {
         const oldest = tileCache.keys().next();
         if (oldest.done) break;
         tileCache.delete(oldest.value);
@@ -610,11 +622,15 @@ function renderPreview(res = state.generated) {
   ctx.fillRect(0, 0, w, RULER);
   ctx.font = '10px ui-monospace, monospace';
   ctx.fillStyle = '#716d64';
-  ctx.fillText(res.playbackMode === 'command' ? 'X（立体命令链）' : 'X →（时间）', 8, RULER / 2);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(GUTTER, 0, w - GUTTER, RULER);
+  ctx.clip();
   // Label spacing follows the zoom: a fixed step collides when zoomed in and falls off
   // screen when zoomed out.
   const tickStep = CELL >= 26 ? 5 : CELL >= 12 ? 10 : CELL >= 6 ? 20 : 50;
-  for (let gx = Math.floor(gx0 / tickStep) * tickStep; gx <= gx1; gx += tickStep) {
+  const firstTick = Math.ceil((gx0 + preview.origin.x) / tickStep) * tickStep - preview.origin.x;
+  for (let gx = firstTick; gx <= gx1; gx += tickStep) {
     const cx = px(gx);
     ctx.strokeStyle = '#c5c1b8';
     ctx.beginPath();
@@ -622,12 +638,20 @@ function renderPreview(res = state.generated) {
     ctx.lineTo(cx + 0.5, RULER);
     ctx.stroke();
     ctx.fillStyle = '#716d64';
-    ctx.fillText(String(gx), cx + 3, RULER / 2 - 1);
+    ctx.fillText(String(gx + preview.origin.x), cx + 3, RULER / 2 - 1);
   }
+
+  ctx.restore();
 
   // ── Left gutter (Z row and its track) ──
   ctx.fillStyle = HEAD_BG;
   ctx.fillRect(0, 0, GUTTER, h);
+  ctx.fillStyle = '#716d64';
+  ctx.fillText(res.playbackMode === 'command' ? 'X（立体命令链）' : 'X →（时间）', 8, RULER / 2);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, RULER, GUTTER, h - RULER);
+  ctx.clip();
   const trackOf = new Map();
   for (const t of res.tracks || []) trackOf.set(t.index, t);
   const zStep = Math.max(1, Math.ceil(13 / CELL));
@@ -667,9 +691,13 @@ function renderPreview(res = state.generated) {
     } else if (onStep) {
       ctx.fillStyle = '#8d887f';
       ctx.font = '11px ui-monospace, monospace';
-      ctx.fillText('z' + gz, GUTTER - 34, y + CELL / 2);
+      ctx.textAlign = 'right';
+      ctx.fillText('Z ' + absoluteZ, GUTTER - 8, y + CELL / 2);
+      ctx.textAlign = 'left';
     }
   }
+
+  ctx.restore();
 
   // Gutter and ruler borders
   ctx.strokeStyle = '#c1bdb4';
@@ -684,55 +712,38 @@ function renderPreview(res = state.generated) {
   if (state.previewFocus) {
     const { x: fx, z: fz } = state.previewFocus;
     if (fx >= gx0 && fx < gx1 && fz >= gz0 && fz < gz1) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(GUTTER, RULER, w - GUTTER, h - RULER);
+      ctx.clip();
       ctx.strokeStyle = '#a35f35';
       ctx.lineWidth = 2;
       ctx.strokeRect(px(fx) + 1, pz(fz) + 1, CELL - 2, CELL - 2);
-      ctx.lineWidth = 1;
+      ctx.restore();
     }
   }
 
   const counts = previewCounts(preview);
   const nonEmpty = counts.wire + counts.base + (showNotes ? counts.notes : 0);
   const trackCount = res.stats?.outputTrackCount ?? (res.tracks || []).filter((t) => t.noteCount > 0).length;
-  setText($('previewSize'), x + ' × ' + z);
-  setText($('previewRegions'), String((res.regions || []).length));
-  setText($('previewTracks'), String(trackCount));
-  setText($('previewBlocks'), String(nonEmpty));
+  setText($('previewSize'), x + ' × ' + z + ' 格');
+  setText($('previewRegions'), (res.regions || []).length + ' 个区域');
+  setText($('previewTracks'), trackCount + (res.playbackMode === 'command' ? ' 个播放器' : ' 条轨道'));
+  setText($('previewBlocks'), nonEmpty + ' 个可见方块');
   // Where the viewport currently sits, since the whole grid is no longer on screen.
   const visible =
     '视口 X ' +
-    gx0 +
+    (gx0 + preview.origin.x) +
     '–' +
-    Math.max(gx0, gx1 - 1) +
+    (Math.max(gx0, gx1 - 1) + preview.origin.x) +
     ' / Z ' +
-    gz0 +
+    (gz0 + preview.origin.z) +
     '–' +
-    Math.max(gz0, gz1 - 1) +
+    (Math.max(gz0, gz1 - 1) + preview.origin.z) +
     '　·　一格 ' +
     CELL.toFixed(CELL < 10 ? 1 : 0) +
     ' px';
-  const hintText =
-    res.playbackMode === 'command'
-      ? res.regions[0].size.x +
-        '×' +
-        res.regions[0].size.y +
-        '×' +
-        res.regions[0].size.z +
-        ' 格 · 命令播放器 · 俯视图　·　' +
-        visible
-      : '一行 = 一个 Z 行，一列 = 一格 X（向右为时间）　·　' +
-        x +
-        '×' +
-        z +
-        ' 格　·　' +
-        trackCount +
-        ' 条音轨 / ' +
-        (res.regions || []).length +
-        ' 个区域　·　可见方块 ' +
-        nonEmpty +
-        ' 个　·　' +
-        visible;
-  setText(hint, hintText);
+  setText(hint, visible);
 
   // Legend: only rebuilt when the song changes, so a drag does not churn the DOM.
   if (legendFor !== preview) {
@@ -760,33 +771,34 @@ function renderPreview(res = state.generated) {
 
 /** Scroll the view by a pixel offset, which is what a wheel or drag produces. */
 function panPreview(pixelsX, pixelsZ) {
-  if (!state.generated) return;
+  if (!state.checkedResult) return;
   const { cell } = viewGeometry({ previewScale: state.previewScale });
   state.previewView = {
     x0: state.previewView.x0 + pixelsX / cell,
     z0: state.previewView.z0 + pixelsZ / cell,
   };
   state.previewFocus = null;
-  renderPreview(state.generated);
+  renderPreview(state.checkedResult);
 }
 
 /** Put a given cell in the middle of the view; the warning list uses this. */
 function focusPreviewCell(layoutX, layoutZ) {
-  const origin = state.generated?.preview?.origin;
+  const origin = state.checkedResult?.preview?.origin;
   if (!origin) return;
   const x = layoutX - origin.x;
   const z = layoutZ - origin.z;
-  const wrap = $('canvasWrap');
+  const { width, height } = viewportSize($('canvasWrap'));
   // Being sent to a cell you cannot see is no use, so a jump never lands below the size
   // at which the cell is actually drawn rather than filled flat.
   state.previewScale = scaleForCell(Math.max(cellForScale(state.previewScale), DETAIL_MIN_CELL));
+  $('previewZoom').value = String(cellForScale(state.previewScale));
   const geometry = viewGeometry({ previewScale: state.previewScale });
   state.previewView = {
-    x0: x - (wrap?.clientWidth ?? 0) / 2 / geometry.cell,
-    z0: z - (wrap?.clientHeight ?? 0) / 2 / geometry.cell,
+    x0: x + 0.5 - Math.max(0, width - GUTTER) / 2 / geometry.cell,
+    z0: z + 0.5 - Math.max(0, height - RULER) / 2 / geometry.cell,
   };
   state.previewFocus = { x, z };
-  if (state.generated) renderPreview(state.generated);
+  if (state.checkedResult) renderPreview(state.checkedResult);
 }
 
 /**
@@ -796,11 +808,11 @@ function focusPreviewCell(layoutX, layoutZ) {
  * than show a thumb at a position that means nothing yet.
  */
 function previewPosition() {
-  const previewData = state.generated?.preview;
+  const previewData = state.checkedResult?.preview;
   const wrap = document.getElementById('canvasWrap');
   if (!previewData?.size?.x || !wrap) return null;
   const { cell } = viewGeometry({ previewScale: state.previewScale });
-  const usable = Math.max(cell, wrap.clientWidth - GUTTER);
+  const usable = Math.max(cell, viewportSize(wrap).width - GUTTER);
   return {
     x0: Math.max(0, state.previewView?.x0 ?? 0),
     columns: Math.max(1, Math.floor(usable / cell)),

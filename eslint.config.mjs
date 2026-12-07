@@ -34,6 +34,11 @@ export default tseslint.config(
       sourceType: 'module',
       globals: { ...globals.browser },
     },
+    rules: {
+      eqeqeq: ['error', 'smart'],
+      'no-fallthrough': 'error',
+      'prefer-const': 'error',
+    },
   },
 
   {

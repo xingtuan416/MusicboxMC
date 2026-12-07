@@ -52,6 +52,14 @@ describe('NBT diagnostics', () => {
 });
 
 describe('NBT collection validation', () => {
+  it('rejects nested compounds beyond the supported depth with an NBT error', () => {
+    const depth = 513;
+    const nested = Buffer.concat([
+      ...Array.from({ length: depth + 1 }, () => Buffer.from([TagType.Compound, 0, 0])),
+      Buffer.alloc(depth + 1, TagType.End),
+    ]);
+    expect(thrown(() => readNbt(nested)).code).toBe('NBT_NESTING_LIMIT');
+  });
   it('rejects a mismatched or mixed list before writing the payload', () => {
     expect(thrown(() => writeNbt('', nbt.list(TagType.Int, [nbt.string('x')]))).code).toBe(
       'NBT_LIST_TYPE_MISMATCH',

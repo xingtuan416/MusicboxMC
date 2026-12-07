@@ -26,62 +26,48 @@ uses this timing model.
 
 ## Signal strength
 
-Dust carries power 15 at the source and loses one per cell. A repeater needs an
-input of at least 1, so a branch may extend at most **14 rows** away from the
-column that powers it (`MAX_SIDE_ROWS`). That is a physical limit, not a
-tunable, and it is what caps a single chord column at
-
-```
-chordCapacity(dMax) = 2 * min(14, dMax) + 1
-```
-
-with `dMax` letting the user ask for something smaller. A group that exceeds the
-capacity is not silently truncated: the surplus is registered as overflow and
-re-emitted on a new lane, reported as a `TRACK_SPLIT` warning.
+Dust starts at strength 15 and loses one per cell. Up to 15 consecutive dust
+cells can therefore power the notes beside a conveyor. Ordinary lanes retain
+their configured capacity of `2 * min(14, dMax) + 1` notes. Excess notes play
+on an overflow lane at the same tick. In forced mode the compact limit remains
+the smaller of this capacity and 27. A song exceeding the limit uses the staged bus.
 
 ## Topology
 
-The main line runs along +X and carries the delay chain:
+Groups of one to three notes use an inline note block. One repeater drives
+that note directly and its immediate neighbours on either side sound with it.
+For four or more notes, the configuration page offers two layouts. The lateral
+layout fans dust out along Z into one repeater per note. All repeaters
+use the same delay, so notes sound together in one X column. The dust branch and
+the pad leading into it share their power budget.
+
+The conveyor layout is the default. Here is a six-note conveyor chord viewed
+from above, with the signal travelling east.
 
 ```
-... [N] [branch column W] [R(r)] [N] [branch column W] [R(r)] [N] ...   →  +X
-        └─ only for chords of 4 or more notes
+          N N N
+input → R S S S → next repeater
+          N N N
 ```
 
-- `[N]` note block, inline on the main line
-- `[R(r)]` repeater with delay `r`, always facing west so its output points east
-- `[W]` redstone dust
+Each S is smooth stone with dust on top. The repeater powers the first stone.
+The elevated dust powers each subsequent stone and the notes beside it, all on
+the same game tick. For an odd chord the last stone has one note. The cell over
+each note stays clear, and the block under it selects its instrument.
 
-Each group of notes that fires on the same redstone tick gets one column. The
-first note of the group sits inline on the main line; the rest are placed on
-rows extending along ±Z.
+The next repeater can read the last stone. When alignment needs extra distance
+before that repeater, extend the elevated run over additional stones. Its combined
+length including the chord must fit within 15 cells. After a repeater renews the
+signal, padding uses the ordinary ground-level dust budget again. Neighbouring
+lanes borrow from ground-level dust. A borrowed lane must fit its timing and
+alignment and use fewer placed blocks than its independent layout.
 
-### Chords of up to three notes: single-hop conduction
-
-A note block powers its immediate neighbours, and only one hop. A repeater
-powering the inline note block therefore also lights the note blocks one row to
-either side — enough for a three-note chord, with no dust and no repeater on
-those rows at all. This is why a small chord costs two cells instead of three.
-
-The hop limit is also why the trick stops at three: in a row `[a][b][c][d]`,
-powering `b` lights `a` and `c` but not `d`.
-
-### Chords of four or more notes: branch mode
-
-Beyond three notes the branch column has to be laid with dust, because the outer
-rows are too far for a single hop. Dust in a column is one connected network, so
-every row in the column is powered at the same instant; each extra note then gets
-its own row with its own repeater, set to the same delay as the main line's
-final repeater. All notes in the group therefore fire on the same redstone tick.
-
-**Keep simultaneous rows adjacent.** In Java 1.20.4 a note block triggers on a
-rising edge. An extra power source while the block remains powered leaves that
-state unchanged.
-The earlier forced layout put one empty row between every chord note; it doubled the
-height of a fan-out and pushed the next track beyond the 48-block hearing radius. The
-same adjacency rule applies to the forced single spine: up to three notes use the
-inline note's single hop, four or more give every row one repeater, and only the
-staged fallback for chords wider than 27 notes uses two-row spacing.
+A wide chord exchanges lateral width for length along the direction of
+playback. For example, at 20 TPS, twenty consecutive 24-note chords spaced
+0.2 seconds apart occupy 260 blocks along X and only three across Z. The
+configured standing row is one block from the outer note rows, while upcoming
+chords can still move out of a player's three-dimensional hearing range.
+The Z distance displayed by MusicboxMC describes the lateral component.
 
 ## Timing
 
@@ -117,7 +103,7 @@ track only ever has to _pad forward_ with dust — never compress, never re-time
 cross-connect.
 
 - At ticks where two or more independent tracks land a note, the tolerance is 0:
-  they are aligned exactly.
+  their first notes share X when the padding budget permits.
 - Elsewhere the tolerance is `ALIGN_TOLERANCE_CELLS` (12 cells), so a track is
   only padded when it has fallen meaningfully behind.
 - A single padding run is capped at `MAX_PAD_RUN` (13 cells) between repeaters.

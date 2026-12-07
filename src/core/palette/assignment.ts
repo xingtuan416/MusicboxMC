@@ -14,7 +14,9 @@ import type { NoteBlockInstrument } from './instruments';
 export type InstrumentMode = 'native' | 'extended';
 
 export type TrackVoicing =
-  { kind: 'pitch' } | { kind: 'instrument'; instrument: NoteBlockInstrument } | { kind: 'drums' };
+  | { kind: 'pitch' }
+  | { kind: 'instrument'; instrument: NoteBlockInstrument }
+  | { kind: 'drums'; extended?: boolean };
 
 export interface TrackAssignment {
   trackIndex: number;
@@ -48,7 +50,7 @@ export function assignTrack(track: TrackModel, mode: InstrumentMode): TrackAssig
       trackIndex: track.index,
       native: 'drums',
       source: 'drum',
-      voicing: { kind: 'drums' },
+      voicing: mode === 'extended' ? { kind: 'drums', extended: true } : { kind: 'drums' },
       substituted: false,
     };
   }

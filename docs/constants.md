@@ -27,8 +27,8 @@
 | 单个中继器最大延迟   | 4 红石 tick = 8 游戏刻 = 0.4 秒                      | [游戏事实]      | `src/core/layout/model.ts:42`                                        |
 | 红石粉满信号         | 15                                                   | [游戏事实]      | `src/core/layout/model.ts:45`                                        |
 | 红石粉每格衰减       | −1                                                   | [游戏事实]      | `src/core/layout/model.ts:50-54`（注释）、`src/core/sim/redstone.ts` |
-| 单侧最多分支行       | 14 行（= 15 − 1，远端的末级中继器至少还要 1 点信号） | [游戏事实] 推导 | `src/core/layout/model.ts:54`                                        |
-| 单列最多和弦音       | 29 个（= 2×14 + 1：内联 1 + 两侧各 14 行）           | [游戏事实] 推导 | `src/core/layout/model.ts:54-57`                                     |
+| 石顶连续红石粉上限   | 15 格，含同一段补齐                                  | [游戏事实] 推导 | `src/core/layout/model.ts`                                           |
+| 普通轨道同时音上限   | 29 个（2×dMax+1，dMax 默认 14）                      | [仓库约定]      | `src/core/layout/model.ts`                                           |
 | 强制合并紧凑路径上限 | 27 个（= 2×(14−1)+1，且随 dMax 更小）                | [仓库约定]      | `src/core/layout/forced.ts:190-198`                                  |
 | 用户可设的 dMax      | 1..14（超出被夹回；`chordCapacity` 把设置换成 2d+1） | [仓库约定]      | `src/core/layout/model.ts:60-64`、`src/main/options.ts:58`           |
 | 默认 dMax            | 14                                                   | [仓库约定]      | `src/core/layout/index.ts:47`、`src/renderer/app.js:71`              |
@@ -39,9 +39,9 @@
 
 和弦上限有两个数，原因不同，别混：
 
-- **29 是物理上限**：红石粉离供电格 d 行时信号是 15 − d，分支列最外侧那行还要给末级中继器留 ≥1 点输入，所以 d ≤ 14；1 个内联行 + 两侧各 14 行 = 29 个音（`2 × 14 + 1 = 29`）。用户把 dMax 调小，容量跟着变小：`2 × min(14, dMax) + 1`，默认 dMax 14 → 29。
+- **29 音**占 15 格石顶红石粉。普通轨道的容量沿用 `2 × min(14, dMax) + 1`。
 - **超过 29 不是报错，是拆轨**：普通布局把多出来的音推到另一条轨道上，同时报 `POLYPHONY_EXCEEDED` 与 `TRACK_SPLIT`（`src/core/layout/groups.ts:205-221`、`src/core/layout/index.ts:751-755`）。
-- **27 是强制合并紧凑路径的上限，不是物理上限**：紧凑列由入口/上一组经一格红石粉供电，根到达强度是 14 而不是 15，所以每侧只能 13 行（`2 × 13 + 1 = 27`），并且再受 dMax 限制：`min(2 × dMax + 1, 27)`（`src/core/layout/forced.ts:190-198`）。强制合并只有一条主线、没有第二条轨道可拆，所以任意一组超过这个数，**整条主线**就换成两行间隔的 staged 总线（更高、全曲统一延迟变长，但不丢音；见 `docs/known-issues.md` REL-04）。
+- **27 音**是强制合并紧凑路径沿用的上限，还受 dMax 限制。全曲任一和弦超过 `min(2 × dMax + 1, 27)` 即采用分级总线。
 
 ## 三、空间对齐与补齐
 
@@ -51,21 +51,21 @@
 | 对齐容差（同步时刻）   | 0 格                                                | [实现选择]      | `src/core/layout/track.ts:292`     |
 | 单段补齐上限           | 13 格（信号 15 留 1 格余量；只能用红石粉）          | [游戏事实] 推导 | `src/core/layout/model.ts:96`      |
 | 补齐不够时             | 报 `SPATIAL_DRIFT`，不改时间                        | [仓库约定]      | `src/core/layout/track.ts:306-315` |
-| 补齐格的分配           | 各槽轮询均分（每槽差 ≤1），最后一槽守分支列余量     | [实现选择]      | `src/core/layout/track.ts`         |
+| 补齐格的分配           | 各槽轮询均分（每槽差 ≤1），首槽守上一组石顶粉余量   | [实现选择]      | `src/core/layout/track.ts`         |
 
 ## 四、智能分流（30 / 48 阈值）
 
-| 量                                   | 值                             | 来源                              | 位置                                   |
-| ------------------------------------ | ------------------------------ | --------------------------------- | -------------------------------------- |
-| 紧凑阈值：听距半径 < 30 格什么都不做 | 30 格                          | [仓库约定]                        | `src/main/smartSelection.ts:8`         |
-| 听距阈值：能进 48 格半径的最窄者胜   | 48 格                          | [游戏事实] + [仓库约定]（见下节） | `src/main/smartSelection.ts:8`         |
-| 「听距半径」的定义                   | 站行到最远音符盒的 Z 距离      | [仓库约定]                        | `src/core/layout/hearing.ts:25-44`     |
-| 并列时的偏好顺序                     | 借道 → 同乐器合并 → 强制合并   | [仓库约定]                        | `src/main/smartSelection.ts:57-71`     |
-| 候选是否可用                         | 必须实测宽度，不用估算         | [实现选择]                        | `src/main/smartSelection.ts:36-43`     |
-| 同乐器 / 强制合并的适用范围          | 只对多乐器曲生效               | [仓库约定]                        | `src/main/smartSelection.ts:62-65`     |
-| 强制合并时的借道 / 取电              | 两者都不适用，界面直接隐藏卡片 | [实现选择]                        | `src/renderer/app.js`（`syncSummary`） |
+| 量                                       | 值                             | 来源                              | 位置                                   |
+| ---------------------------------------- | ------------------------------ | --------------------------------- | -------------------------------------- |
+| 紧凑阈值：听距半径 < 30 格只允许稀疏借道 | 30 格                          | [仓库约定]                        | `src/main/smartSelection.ts:8`         |
+| 听距阈值：能进 48 格半径的最窄者胜       | 48 格                          | [游戏事实] + [仓库约定]（见下节） | `src/main/smartSelection.ts:8`         |
+| 「听距半径」的定义                       | 站行到最远音符盒的 Z 距离      | [仓库约定]                        | `src/core/layout/hearing.ts:25-44`     |
+| 并列时的偏好顺序                         | 借道 → 同乐器合并 → 强制合并   | [仓库约定]                        | `src/main/smartSelection.ts:57-71`     |
+| 候选是否可用                             | 必须实测宽度，不用估算         | [实现选择]                        | `src/main/smartSelection.ts:36-43`     |
+| 同乐器 / 强制合并的适用范围              | 只对多乐器曲生效               | [仓库约定]                        | `src/main/smartSelection.ts:62-65`     |
+| 强制合并时的借道 / 取电                  | 两者都不适用，界面直接隐藏卡片 | [实现选择]                        | `src/renderer/app.js`（`syncSummary`） |
 
-判据写在 `decideMerge`（`src/main/smartSelection.ts:50-72`）：不合并的**听距半径** < 30 → 不动；否则取所有半径 ≤ 48 的最窄候选；都进不了 48 就取最窄；若「不合并」本身最窄就保持不动。
+判据写在 `decideMerge`。不合并的**听距半径**小于 30 格时，只有节省轨道且在听距预算内的借道会被采纳。达到 30 格后按实测结果比较合并候选。
 
 「听距半径」（`hearingRadius`）是 2026-11-18 第十一轮引入的口径：玩家站在主音轨的红石粉那一行（`LayoutResult.playerZ`），半径取所有音符盒里离该行最远的 Z 距离（`src/core/layout/hearing.ts:25-44`）。在此之前用的是整条 Z 跨度（`size.z`），见第五节。
 
@@ -198,37 +198,36 @@
 
 ## 十五、界面与性能参数
 
-| 量                            | 值             | 位置                                        |
-| ----------------------------- | -------------- | ------------------------------------------- |
-| 预览基础格宽                  | 38 px          | `src/renderer/previewGeometry.js:16`        |
-| 预览左槽 / 标尺               | 150 px / 28 px | `src/renderer/previewGeometry.js:18`、`:20` |
-| 格宽范围                      | 4–72 px        | `src/renderer/previewGeometry.js:28-29`     |
-| 细节层最小格宽 / 徽标最小格宽 | 24 / 26 px     | `src/renderer/previewGeometry.js:38`、`:41` |
-| 可读字号对应格宽              | 28 px          | `src/renderer/preview.js:26`                |
-| 画布最小尺寸                  | 320 × 200 px   | `src/renderer/preview.js:35-36`             |
-| 区域配色数                    | 7              | `src/renderer/preview.js:39`                |
-| 预览瓦片边长                  | 384 px         | `src/renderer/previewGeometry.js:103`       |
-| 瓦片缓存张数                  | 16（LRU）      | `src/renderer/preview.js:48`                |
-| 提示条数显示上限              | 500            | `src/renderer/warningText.js:14`            |
-| 开发者日志上限                | 400 条         | `src/renderer/devmode.js:13`                |
-| 单页问题数                    | 4              | `src/renderer/app.js:1299`                  |
-| 折叠区底部留白                | 18 px          | `src/renderer/app.js:432`                   |
+| 量                            | 值                               | 位置                                        |
+| ----------------------------- | -------------------------------- | ------------------------------------------- |
+| 预览基础格宽                  | 38 px                            | `src/renderer/previewGeometry.js:16`        |
+| 预览左槽 / 标尺               | 150 px / 28 px                   | `src/renderer/previewGeometry.js:18`、`:20` |
+| 格宽范围                      | 4–72 px                          | `src/renderer/previewGeometry.js:28-29`     |
+| 细节层最小格宽 / 徽标最小格宽 | 24 / 26 px                       | `src/renderer/previewGeometry.js:38`、`:41` |
+| 可读字号对应格宽              | 28 px                            | `src/renderer/preview.js:26`                |
+| 画布最小尺寸                  | 320 × 200 px                     | `src/renderer/preview.js:35-36`             |
+| 区域配色数                    | 7                                | `src/renderer/preview.js:39`                |
+| 预览瓦片边长                  | 384 px                           | `src/renderer/previewGeometry.js:103`       |
+| 瓦片缓存张数                  | `max(16, 视口瓦片数 × 2)`（LRU） | `src/renderer/preview.js:48`、`:569`        |
+| 提示条数显示上限              | 500                              | `src/renderer/warningText.js:14`            |
+| 开发者日志上限                | 400 条                           | `src/renderer/devmode.js:13`                |
+| 单页问题数                    | 4                                | `src/renderer/app.js`（`ISSUE_PAGE`）       |
 
 ## 十六、界面默认值（`state`）
 
-| 字段                     | 默认值          | 位置                        |
-| ------------------------ | --------------- | --------------------------- |
-| 乐器模式                 | `extended`      | `src/renderer/app.js:70`    |
-| dMax                     | 14              | `src/renderer/app.js:71`    |
-| 超范围策略               | `warn`          | `src/renderer/app.js:72`    |
-| 后端                     | `redstone`      | `src/renderer/app.js:73`    |
-| 合并方式                 | `off`           | `src/renderer/app.js:75`    |
-| 智能选择                 | 开              | `src/renderer/app.js:53`    |
-| 借道                     | 开，稀疏上限 50 | `src/renderer/app.js:77-79` |
-| 主轨居中 / 注释牌 / 取电 | 全开            | `src/renderer/app.js:81-84` |
-| 作者名                   | `MusicboxMC`    | `src/renderer/app.js:85`    |
-| 命令链预算               | 65536           | `src/renderer/app.js:86`    |
-| baseTps                  | 20              | `src/renderer/app.js:87`    |
+| 字段                     | 默认值          | 位置                          |
+| ------------------------ | --------------- | ----------------------------- |
+| 乐器模式                 | `extended`      | `src/renderer/state.js:44`    |
+| dMax                     | 14              | `src/renderer/state.js:45`    |
+| 超范围策略               | `warn`          | `src/renderer/state.js:46`    |
+| 后端                     | `redstone`      | `src/renderer/state.js:47`    |
+| 合并方式                 | `off`           | `src/renderer/state.js:49`    |
+| 智能选择                 | 开              | `src/renderer/state.js:21`    |
+| 借道                     | 开，稀疏上限 50 | `src/renderer/state.js:51-53` |
+| 主轨居中 / 注释牌 / 取电 | 全开            | `src/renderer/state.js:55-58` |
+| 作者名                   | `MusicboxMC`    | `src/renderer/state.js:59`    |
+| 命令链预算               | 65536           | `src/renderer/state.js:60`    |
+| baseTps                  | 20              | `src/renderer/state.js:61`    |
 
 ## 十七、我没把握、需要你确认或实测的
 

@@ -1,53 +1,46 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LAYOUT_CONFIG, layout } from '../src/core/layout';
-import { WIRE_STRENGTH, chordRows, groupTailCells } from '../src/core/layout/model';
+import { layout } from '../src/core/layout';
+import { groupFootprint } from '../src/core/layout/model';
+import { RedstoneSim } from '../src/core/sim/redstone';
 import { songOfTracks } from './helpers/song';
 
-/**
- * The last run of padding dust and a chord's lateral branch share one strength budget.
- *
- * Dust loses one strength per cell, so the branch column is powered at
- * `WIRE_STRENGTH + 1 - padding`, and row `r` of the branch needs at least 1 of that left.
- * Spreading the padding evenly over every slot ignored this: a 29-note chord placed after
- * a dense passage left rows 12 and beyond with no power, while reporting success and no
- * warnings at all.
- *
- * The check below is arithmetic on the emitted geometry using the rule vanilla applies
- * (`RedStoneWireBlock` decrements per cell). It is not a redstone simulation, and it
- * cannot be: it verifies the static power budget of the layout, not what the game does
- * with it.
- */
-function branchHeadroom(notes: number, denseNotes: number): { rootStrength: number; reach: number } {
-  const dense = Array.from({ length: denseNotes }, (_, i) => ({ tick: (i + 1) * 2, midi: 60 }));
-  const chord = Array.from({ length: notes }, (_, i) => ({ tick: 20, midi: 40 + i }));
-  const result = layout(songOfTracks([dense, chord]));
-
-  const track = result.tracks[1]!;
-  const root = track.taps[0]!.x;
-  const mainRow = track.placements.filter(
-    (p) => p.pos.y === DEFAULT_LAYOUT_CONFIG.circuitY && p.pos.z === track.zBase,
-  );
-  const lastRepeater = mainRow.filter((p) => p.block === 'minecraft:repeater' && p.pos.x < root).at(-1)!;
-
-  return { rootStrength: WIRE_STRENGTH + 1 - (root - lastRepeater.pos.x), reach: chordRows(notes) };
-}
-
-describe('padding and the branch strength budget', () => {
-  it('leaves every branch row of a 29-note chord powered', () => {
-    const { rootStrength, reach } = branchHeadroom(29, 10);
-    expect(reach).toBe(14);
-    // Row `reach` is the furthest the branch goes, and it needs 1 strength when it gets there.
-    expect(rootStrength - reach).toBeGreaterThanOrEqual(1);
+describe('padding and the conveyor strength budget', () => {
+  it('continues a raised run only while it can still power the next repeater', () => {
+    expect(groupFootprint(4, false, 15).firstSlotCap).toBe(0);
+    expect(groupFootprint(4, false, 14).firstSlotCap).toBe(1);
+    expect(groupFootprint(5, false, 15).padCapacity).toBe(13);
+    expect(groupFootprint(4, false, 1).firstSlotCap).toBe(13);
   });
 
-  it('keeps the whole padding budget for a chord that has no branch column', () => {
-    // Up to three notes are lit by one hop from the inline note block, so there is no
-    // lateral dust to share the budget with and the full run stays available.
-    expect(groupTailCells(3)).toBe(2);
-    expect(groupTailCells(4)).toBe(3);
-    const { rootStrength, reach } = branchHeadroom(3, 10);
-    expect(reach).toBe(1);
-    expect(rootStrength).toBeGreaterThan(1);
+  it('rejects a full lateral branch when the borrowed pickup consumes its last strength', () => {
+    expect(groupFootprint(4, false, 1, 14).firstSlotCap).toBe(-1);
+    expect(groupFootprint(4, false, 1, 13).firstSlotCap).toBe(0);
+    const renewed = groupFootprint(5, false, 1, 14);
+    expect(renewed.firstSlotCap).toBe(13);
+    expect(renewed.lastSlotCap).toBe(0);
+    expect(renewed.noteOffset).toBe(3);
+  });
+
+  it.each([4, 5, 27, 29])('preserves the tail signal and next onsets after a %i-note chord', (count) => {
+    const sparse = Array.from({ length: count }, (_, i) => ({ tick: 0, midi: 48 + i }));
+    sparse.push({ tick: 40, midi: 68 }, { tick: 42, midi: 73 });
+    const dense = Array.from({ length: 22 }, (_, i) => ({ tick: i * 2, midi: 60 }));
+    const result = layout(songOfTracks([sparse, dense]));
+    const track = result.tracks[0]!;
+    const sim = RedstoneSim.fromPlacements(result.tracks.flatMap((t) => t.placements));
+    for (const t of result.tracks) sim.set({ x: -1, y: 1, z: t.zBase }, { kind: 'source', power: 15 });
+    sim.settle();
+    sim.run(50);
+    const fired = new Map(sim.noteTriggers.map((n) => [JSON.stringify(n.pos), n.tick]));
+    for (const tap of track.taps)
+      for (const note of tap.notes) {
+        expect(fired.get(JSON.stringify(note.notePos))).toBe(2 * tap.t + 2);
+      }
+    const dust = track.placements.filter((p) => p.pos.y === 2 && p.block === 'minecraft:redstone_wire');
+    expect(dust.length).toBeLessThanOrEqual(15);
+    expect(dust.length).toBeGreaterThanOrEqual(Math.ceil(count / 2));
+    if (count === 4) expect(dust.length).toBeGreaterThan(2);
+    expect(sim.powerAt(dust.at(-1)!.pos)).toBeGreaterThan(0);
   });
 
   it('lays out a wide chord on its own without asking for padding', () => {

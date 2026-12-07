@@ -22,7 +22,9 @@ import {
   MAX_LAYOUT_BLOCKS,
   MAX_REPEATER_DELAY,
   chordCapacity,
-  chordRowLayout,
+  conveyorLength,
+  lateralReach,
+  placeChord,
   groupFootprint,
   type TrackNote,
   type XPlan,
@@ -127,9 +129,8 @@ export interface BuildTrackOptions {
  * Time model: the gap between groups, in redstone ticks, is the sum of the delays
  * of the repeaters ahead of the group (dust contributes none). The final repeater
  * takes min(4, gap) and the remainder is spread over earlier repeaters in series.
- * The group's first note sits inline on the main line and the rest fan out along
- * +/-Z; every row's repeater uses the same delay as the main row's final repeater,
- * so the whole group fires on one redstone tick.
+ * One final repeater drives either the inline note or the first stone of a
+ * raised dust run. All the notes alongside that run sound together.
  */
 export function buildTrack(opts: BuildTrackOptions): {
   track: TrackSkeleton;
@@ -173,7 +174,7 @@ export function buildTrack(opts: BuildTrackOptions): {
     ...groupResult.warnings,
   ];
 
-  // 3) Lay the main line along +X: [pre-group repeaters][branch column][repeaters][notes]
+  // 3) Lay the delay chain and chord groups along +X.
   const placements: BlockPlacement[] = [];
   const taps: Tap[] = [];
   // Main-row arrival times, for a neighbouring lane that wants to tap this one.
@@ -205,6 +206,16 @@ export function buildTrack(opts: BuildTrackOptions): {
     placements.push(place({ x, y: opts.config.circuitY, z }, redstoneWire(0)));
     placements.push(place({ x, y: opts.config.floorY, z }, supportBlock()));
     if (z === opts.zBase) line.push({ x, kind: 'dust', rt: arrive });
+  };
+
+  // Raised runs end against a repeater input. Keep them off the ground-level
+  // tap list so a corridor cannot connect to the wrong layer.
+  const putStoneWire = (x: number): void => {
+    const { circuitY, floorY } = opts.config;
+    const z = opts.zBase;
+    placements.push(place({ x, y: floorY, z }, supportBlock()));
+    placements.push(place({ x, y: circuitY, z }, plainBlock('minecraft:smooth_stone')));
+    placements.push(place({ x, y: circuitY + 1, z }, redstoneWire(0)));
   };
 
   const putRelay = (x: number, z: number, delay: number): void => {
@@ -268,17 +279,20 @@ export function buildTrack(opts: BuildTrackOptions): {
   // The lead-in itself is reported once for the song by layout(), not per track: it
   // shifts every track equally, so a per-track report reads as N separate problems.
 
+  let previousRun = 0;
   for (const g of prepared) {
     const gap = g.rt + base - prevRt; // >= 1: equal rts are merged and base keeps the first >= 1
+    const branchReach = lateralReach(g.notes.length, opts.config.redstoneLayout);
     const {
       delay: r,
       rest,
       restCells,
-      tail,
+      firstSlotCap,
       lastSlotCap,
+      padCapacity,
       lead,
       noteOffset,
-    } = groupFootprint(gap, g.notes.length, first && !ride);
+    } = groupFootprint(gap, first && !ride, first && ride ? 1 : previousRun, branchReach);
 
     arrive = prevRt;
 
@@ -288,8 +302,6 @@ export function buildTrack(opts: BuildTrackOptions): {
     // by cross-track wiring, never by padding past the end. At synchronised points
     // the tolerance is 0 so simultaneous notes share an X; if the available padding
     // still falls short, the residual is reported as SPATIAL_DRIFT.
-    // Only chords of four or more notes get a branch column; otherwise the final
-    // repeater draws directly from the block behind it.
     const noteXNatural = x + noteOffset;
     const atRt = g.rt + base;
     const targetX = opts.plan ? opts.plan.targetX(atRt) : noteXNatural;
@@ -297,19 +309,18 @@ export function buildTrack(opts: BuildTrackOptions): {
     const tolerance = opts.plan?.isSynchronized(atRt) === true ? 0 : ALIGN_TOLERANCE_CELLS;
     const padNeeded = Math.max(0, deficit - tolerance);
     const slots = restCells + 1; // slot 0 precedes the pre-group repeaters; one slot follows each of them
-    // The run in the last slot is followed by the branch column, and the two share one
-    // strength budget: the column is powered at `WIRE_STRENGTH + 1 - pad`, and row r of
-    // the branch needs at least 1 of that left, so that run may not exceed
-    // `WIRE_STRENGTH - r`. Spreading the padding evenly over every slot ignored this, and
-    // silently left the outer rows of a wide chord with no power at all.
-    // The final repeater sits one cell after that run, and the branch column one cell
-    // after the repeater, so the column is powered at `WIRE_STRENGTH - pad` for a run of
-    // `pad`; hence the run may not exceed `WIRE_STRENGTH - 1 - r`.
-    const pad = Math.min(padNeeded, lastSlotCap + (slots - 1) * MAX_PAD_RUN);
-    const branches = chordRowLayout(g.notes.length);
-    const branchBlocks = (tail === 3 ? 1 : 0) + 2 * branches.filter((branch) => !branch.conducted).length;
-    const groupBlocks = 2 * (restCells + pad + lead + 1 + g.notes.length + branchBlocks);
-    if (placements.length + groupBlocks > (opts.blockBudget ?? MAX_LAYOUT_BLOCKS)) {
+    const pad = Math.min(padNeeded, padCapacity);
+    const columns = conveyorLength(g.notes.length, opts.config.redstoneLayout);
+    const available = (opts.blockBudget ?? MAX_LAYOUT_BLOCKS) - placements.length;
+    const branchBlocks = branchReach ? 4 * g.notes.length - 2 : 0;
+    const groupBlocks = 2 * (restCells + pad + lead + 1 + g.notes.length) + columns * 3 + branchBlocks;
+    // Reject enormous gaps before allocating one padding slot per delay stage.
+    if (groupBlocks > available) throw coreError('LAYOUT_BLOCK_LIMIT', { limit: MAX_LAYOUT_BLOCKS });
+    const padCaps = new Array<number>(slots).fill(MAX_PAD_RUN);
+    if (restCells > 0) padCaps[slots - 1] = lastSlotCap;
+    padCaps[0] = firstSlotCap;
+    const padSlots = distributePad(pad, padCaps);
+    if (previousRun > 0 && groupBlocks + padSlots[0]! > available) {
       throw coreError('LAYOUT_BLOCK_LIMIT', { limit: MAX_LAYOUT_BLOCKS });
     }
     const eastDrift = ride ? Math.max(0, noteXNatural - targetX - tolerance) : 0;
@@ -323,16 +334,6 @@ export function buildTrack(opts: BuildTrackOptions): {
         z: opts.zBase,
       });
     }
-    // Spread the padding over every slot, keeping the last slot inside its own limit and
-    // giving the surplus to the others. The total is fixed by alignment, so this cannot
-    // make a track longer - it only decides where the dust sits between repeaters.
-    const padCaps = new Array<number>(slots).fill(MAX_PAD_RUN);
-    padCaps[slots - 1] = lastSlotCap;
-    const padSlots = distributePad(pad, padCaps);
-
-    // When the first group has repeaters ahead of it, lay one starting dust cell as
-    // the power connection point. With rest = 0 the branch column is itself the first
-    // cell, so power goes straight onto the column and keeps it at strength 15.
     if (lead) {
       putWire(x, opts.zBase);
       x += lead;
@@ -341,7 +342,8 @@ export function buildTrack(opts: BuildTrackOptions): {
     // Padding runs: dust only, zero delay
     const putPad = (slot: number): void => {
       for (let i = 0; i < padSlots[slot]!; i++) {
-        putWire(x, opts.zBase);
+        if (slot === 0 && previousRun > 0) putStoneWire(x);
+        else putWire(x, opts.zBase);
         x += 1;
       }
     };
@@ -359,58 +361,19 @@ export function buildTrack(opts: BuildTrackOptions): {
       slot += 1;
     }
 
-    // Branch column: main row plus branch rows. Dust in one column is a single
-    // connected network, so every row in it is powered at the same instant.
-    const xCol = x;
-    const needColumn = tail === 3;
-    if (needColumn) putWire(xCol, opts.zBase);
-    // Branch rows (4+ notes) get dust for vertical power transfer; conducted rows get
-    // none, since the inline note block lights them.
-    for (const b of branches) {
-      if (!b.conducted) putWire(xCol, opts.zBase + b.side * b.row);
-    }
-
-    // Repeater column: all facing east, main and branch rows alike at delay r, so the
-    // whole group fires on the same redstone tick.
-    const xRelay = needColumn ? xCol + 1 : xCol;
-    putRelay(xRelay, opts.zBase, r);
-    for (const b of branches) {
-      if (!b.conducted) putRelay(xCol + 1, opts.zBase + b.side * b.row, r);
-    }
-
-    // Note column: note 0 sits inline on the main line, powered by the repeater, and
-    // the main line continues +X from it. Conducted rows have no redstone path at
-    // all; the inline note block lights them one hop away, on the same tick.
-    const xNote = xRelay + 1;
+    const rootX = x;
     const placedNotes: PlacedNote[] = [];
-    placedNotes.push(
-      // Without a branch column the input comes straight from the block behind, so the
-      // recorded path is empty.
-      putNote(
-        xNote,
-        opts.zBase,
-        g.notes[0]!,
-        needColumn ? [{ x: xCol, y: opts.config.circuitY, z: opts.zBase }] : [],
-      ),
-    );
-    g.notes.slice(1).forEach((n, j) => {
-      const b = branches[j]!;
-      const z = opts.zBase + b.side * b.row;
-      const path = b.conducted
-        ? []
-        : [
-            { x: xCol, y: opts.config.circuitY, z },
-            { x: xCol + 1, y: opts.config.circuitY, z },
-          ];
-      placedNotes.push(putNote(xNote, z, n, path));
+    x = placeChord(g.notes.length, rootX, opts.config.circuitY, opts.zBase, r, opts.config.redstoneLayout, {
+      wire: putWire,
+      relay: putRelay,
+      stoneWire: putStoneWire,
+      note: (index, noteX, z, path) => {
+        placedNotes.push(putNote(noteX, z, g.notes[index]!, path));
+      },
     });
-
-    taps.push({ x: xCol, t: g.rt, notes: placedNotes });
-
-    const actual = (g.rt + base) * GAME_TICKS_PER_REDSTONE_TICK;
-    placed.push({ tick: g.tick, actual, x: xCol });
-
-    x = xCol + tail;
+    taps.push({ x: rootX, t: g.rt, notes: placedNotes });
+    placed.push({ tick: g.tick, actual: (g.rt + base) * GAME_TICKS_PER_REDSTONE_TICK, x: rootX });
+    previousRun = columns;
     prevRt = g.rt + base;
     first = false;
   }

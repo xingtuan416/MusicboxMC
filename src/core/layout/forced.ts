@@ -1,7 +1,4 @@
-import type { TrackVoicing } from '../palette/assignment';
-import { mapDrumNote, mapPitchToInstrument, type InstrumentPitch } from '../palette/instrumentPitch';
-import { INSTRUMENTS, type NoteBlockInstrument } from '../palette/instruments';
-import { mapPitch, type MappedPitch, type RegionTable } from '../palette/pitchMap';
+import type { NoteToPlace } from './groups';
 import type { BlockResolver } from '../palette/blockTable';
 import {
   noteBlock,
@@ -15,14 +12,14 @@ import { place } from './placement';
 import { applyWireConnections } from './wiring';
 import {
   chordCapacity,
-  chordRowLayout,
+  chordDepth,
+  placeChord,
   gameTickToRedstone,
   GAME_TICKS_PER_REDSTONE_TICK,
   MAX_PAD_RUN,
   MAX_LAYOUT_BLOCKS,
   MAX_REPEATER_DELAY,
   MAX_SIDE_ROWS,
-  type TrackNote,
 } from './track';
 import type {
   BlockPlacement,
@@ -38,26 +35,13 @@ import { validateForcedTrack } from './forcedValidation';
 import { hearingSpot } from './hearing';
 import { coreError } from '../errors';
 
-/** One source track's notes and voicing, before the forced layout combines them. */
-export interface ForcedInput {
-  index: number;
-  notes: TrackNote[];
-  /** Omitted means the five-slot piano palette, for backward compatibility. */
-  voicing?: TrackVoicing;
-  octaveOffset?: number;
-  trackName?: string;
-}
-
-/** Dependencies and source-track overrides for the opt-in single-spine layout. */
-export interface ForcedOptions {
+interface ForcedOptions {
   config: LayoutConfig;
-  regions: RegionTable;
   resolve: BlockResolver;
-  transpose?: Record<number, number>;
-  outOfRange?: 'warn' | 'clamp' | 'octave' | 'drop';
+  mappedNotes: ReadonlyMap<number, readonly NoteToPlace[]>;
 }
 
-type MappedNote = (MappedPitch | InstrumentPitch) & { sourceIndex: number };
+type MappedNote = NoteToPlace & { sourceIndex: number };
 
 interface Group {
   rt: number;
@@ -78,8 +62,8 @@ export function forcedNotesPerSide(dMax: number): number {
  * exhaustion; individual repeater chains compensate their bus stages to one song-wide
  * latency. Throws before export if the produced block graph is unsafe.
  */
-export function buildForcedLayout(inputs: ForcedInput[], opts: ForcedOptions): LayoutResult {
-  const { config, regions, resolve } = opts;
+export function buildForcedLayout(opts: ForcedOptions): LayoutResult {
+  const { config, resolve, mappedNotes } = opts;
   if (
     !Number.isFinite(config.baseTps) ||
     config.baseTps <= 0 ||
@@ -97,76 +81,20 @@ export function buildForcedLayout(inputs: ForcedInput[], opts: ForcedOptions): L
   const perSide = forcedNotesPerSide(config.dMax);
   let minRt = Infinity;
   let peakNotes = 0;
-  const rangeShift = { notes: 0, maxSemitones: 0 };
-
-  // Map every source track with its own voicing, then fold all groups into one timeline.
   const groupByRt = new Map<number, Group>();
-  for (const input of inputs) {
-    const voicing: TrackVoicing = input.voicing ?? { kind: 'pitch' };
-    const transpose = opts.transpose?.[input.index] ?? 0;
-    const outOfRange = opts.outOfRange ?? 'warn';
-    let droppedDrums = 0;
-
-    for (const note of input.notes) {
-      if (!Number.isSafeInteger(note.tick) || note.tick < 0) throw coreError('FORCED_INVALID_NOTE_TIME');
-
-      let mapped: MappedPitch | InstrumentPitch;
-      if (voicing.kind === 'pitch') {
-        mapped = mapPitch(note.midi, regions, outOfRange, transpose);
-      } else if (voicing.kind === 'instrument') {
-        mapped = mapPitchToInstrument(
-          note.midi,
-          voicing.instrument,
-          outOfRange,
-          transpose,
-          input.octaveOffset ?? 0,
-        );
-      } else {
-        const drum = mapDrumNote(note.midi, input.trackName ?? '');
-        if (drum === null) {
-          droppedDrums += 1;
-          continue;
-        }
-        mapped = drum;
-      }
-
-      let rangeFields: { instrument?: NoteBlockInstrument; low?: number; high?: number } = {};
-      if (voicing.kind === 'instrument') {
-        const range = INSTRUMENTS[voicing.instrument].range;
-        if (range !== null) {
-          rangeFields = { instrument: voicing.instrument, low: range[0], high: range[1] };
-        }
-      }
-
-      if (mapped.dropped || (mapped.degraded && outOfRange !== 'octave')) {
-        warnings.push({
-          code: 'OUT_OF_RANGE',
-          midi: note.midi,
-          action: mapped.dropped ? 'drop' : outOfRange,
-          trackIndex: input.index,
-          tick: note.tick,
-          ...rangeFields,
-        });
-      }
-      if (mapped.dropped) continue;
-      if (mapped.degraded) {
-        rangeShift.notes += 1;
-        rangeShift.maxSemitones = Math.max(rangeShift.maxSemitones, Math.abs(mapped.shiftSemitones));
-      }
-
-      const rt = gameTickToRedstone(note.tick);
+  for (const [sourceIndex, notes] of mappedNotes) {
+    for (const note of notes) {
+      const { tick } = note.source;
+      if (!Number.isSafeInteger(tick) || tick < 0) throw coreError('FORCED_INVALID_NOTE_TIME');
+      const rt = gameTickToRedstone(tick);
       let group = groupByRt.get(rt);
       if (!group) {
-        group = { rt, tick: note.tick, notes: [] };
+        group = { rt, tick, notes: [] };
         groupByRt.set(rt, group);
       }
-      group.tick = Math.min(group.tick, note.tick);
-      group.notes.push({ ...mapped, sourceIndex: input.index });
+      group.tick = Math.min(group.tick, tick);
+      group.notes.push({ ...note, sourceIndex });
       minRt = Math.min(minRt, rt);
-    }
-
-    if (droppedDrums > 0) {
-      warnings.push({ code: 'DRUM_NOTES_DROPPED', trackIndex: input.index, count: droppedDrums });
     }
   }
 
@@ -181,29 +109,10 @@ export function buildForcedLayout(inputs: ForcedInput[], opts: ForcedOptions): L
     peakNotes = Math.max(peakNotes, group.notes.length);
   }
 
-  // The first note of every group sits inline at zBase; the rest occupy adjacent
-  // rows above and below it, exactly like the ordinary chord column. One row per
-  // note is enough: Minecraft does not retrigger a note block that is also lit by
-  // its neighbour, so the old two-row fan-out was wasting space.
-  let maxUp = 0;
-  let maxDown = 0;
-  for (const group of groups) {
-    for (const row of chordRowLayout(group.notes.length)) {
-      if (row.side === 1) maxDown = Math.max(maxDown, row.row);
-      else maxUp = Math.max(maxUp, row.row);
-    }
-  }
-  // Chords that fit one normal branch column use the compact one-row topology. The
-  // staged bus is only needed past that capacity, where its two-row spacing is the
-  // price of renewing power along a much taller column.
-  // The compact column is powered through one dust cell from the entry/previous
-  // group, so its root arrives at strength 14 rather than 15. Keep one strength in
-  // reserve: 2 * 13 + 1 notes. Wider chords use the staged fallback, whose stone feed
-  // starts at full strength.
+  // Retain the per-lane capacity and the staged fallback for extreme chords.
   const compactLimit = Math.min(chordCapacity(config.dMax), 2 * (MAX_SIDE_ROWS - 1) + 1);
   const compact = groups.every((group) => group.notes.length <= compactLimit);
-  // Compact groups use one row per note and no power-renewal relays; the staged
-  // fallback keeps the old two-row spacing and renews power every `perSide` notes.
+  // Only the staged bus needs renewal repeaters and extra startup latency.
   const runSpan = compact ? 0 : perSide * 2;
   const maxStage = compact ? 0 : Math.max(0, Math.floor((Math.ceil(peakNotes / 2) - 1) / perSide));
   const branchDelay = maxStage + 1;
@@ -235,7 +144,7 @@ export function buildForcedLayout(inputs: ForcedInput[], opts: ForcedOptions): L
 
   const tracks: TrackSkeleton[] = [];
   const placed: LayoutResult['placed'] = [];
-  const zBase = compact ? maxUp : 2 * Math.ceil(peakNotes / 2);
+  const zBase = compact ? chordDepth(peakNotes, config.redstoneLayout).up : 2 * Math.ceil(peakNotes / 2);
   let totalTicks = 0;
 
   if (groups.length > 0) {
@@ -244,7 +153,7 @@ export function buildForcedLayout(inputs: ForcedInput[], opts: ForcedOptions): L
     const taps: Tap[] = [];
     // The single spine may combine tracks; support overrides come from the first
     // included track so a deliberate `air` refusal still works.
-    const support = resolve({ slot: 'wireSupport', trackIndex: inputs[0]?.index });
+    const support = resolve({ slot: 'wireSupport', trackIndex: mappedNotes.keys().next().value });
     if (support === 'minecraft:air') throw coreError('FORCED_SUPPORT_IS_AIR');
 
     const key = (pos: Vec3): string => `${pos.x},${pos.y},${pos.z}`;
@@ -276,7 +185,6 @@ export function buildForcedLayout(inputs: ForcedInput[], opts: ForcedOptions): L
 
     for (const group of groups) {
       const notePlacements: PlacedNote[] = [];
-      const branches = chordRowLayout(group.notes.length);
       let rootX: number;
       const gap = group.rt + base - prevRt;
 
@@ -302,8 +210,7 @@ export function buildForcedLayout(inputs: ForcedInput[], opts: ForcedOptions): L
 
       if (compact) {
         // Ordinary topology: the final repeater is the last part of the inter-group
-        // gap, so it must not be added on top of the gap. Two and three notes are lit
-        // by the inline note's single hop; four or more use one branch row each.
+        // gap, so it must not be added on top of the gap.
         const finalDelay = Math.min(MAX_REPEATER_DELAY, gap);
         let rest = gap - finalDelay;
         while (rest > 0) {
@@ -312,45 +219,15 @@ export function buildForcedLayout(inputs: ForcedInput[], opts: ForcedOptions): L
           rest -= delay;
         }
         rootX = x;
-        const needColumn = group.notes.length > 3;
-        if (needColumn) {
-          wire(rootX, zBase);
-          for (const row of branches) wire(rootX, zBase + row.side * row.row);
-        }
-        const relayX = needColumn ? rootX + 1 : rootX;
-        const noteX = relayX + 1;
-        relay(relayX, zBase, finalDelay, 'west');
-        if (needColumn) {
-          for (const row of branches) relay(relayX, zBase + row.side * row.row, finalDelay, 'west');
-        }
-
-        putNoteAt(
-          group.notes[0]!,
-          zBase,
-          noteX,
-          needColumn
-            ? [
-                { x: rootX, y: config.circuitY, z: zBase },
-                { x: relayX, y: config.circuitY, z: zBase },
-              ]
-            : [{ x: relayX, y: config.circuitY, z: zBase }],
-        );
-        branches.forEach((row, index) => {
-          const note = group.notes[index + 1]!;
-          const z = zBase + row.side * row.row;
-          putNoteAt(
-            note,
-            z,
-            noteX,
-            row.conducted
-              ? []
-              : [
-                  { x: rootX, y: config.circuitY, z },
-                  { x: relayX, y: config.circuitY, z },
-                ],
-          );
+        x = placeChord(group.notes.length, rootX, config.circuitY, zBase, finalDelay, config.redstoneLayout, {
+          wire,
+          relay: (relayX, z, delay) => relay(relayX, z, delay, 'west'),
+          stoneWire: (stoneX) => {
+            supported(stoneX, zBase, plainBlock('minecraft:smooth_stone'));
+            put(stoneX, config.circuitY + 1, zBase, redstoneWire(0));
+          },
+          note: (index, noteX, z, path) => putNoteAt(group.notes[index]!, z, noteX, path),
         });
-        x = noteX + 1;
       } else {
         // Staged fallback for chords wider than one normal column: two rows per note
         // leave a power-renewal row between them, and each note's chain compensates
@@ -477,7 +354,7 @@ export function buildForcedLayout(inputs: ForcedInput[], opts: ForcedOptions): L
     warnings,
     placed,
     startupDelayTicks,
-    rangeShift,
+    rangeShift: { notes: 0, maxSemitones: 0 },
     // The caller (layout/index.ts) fills this in; the forced builder is not the place
     // that knows about the assignment table.
     trackInstruments: [],

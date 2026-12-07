@@ -141,7 +141,10 @@ export function planLaneAnnotation(opts: AnnotationOptions): LaneAnnotation | nu
   const signs: LaneSign[] = [];
 
   lanes.forEach((lane, index) => {
-    const role: LaneRole = merged ? 'merged' : index === lead ? 'lead' : lead === null ? 'lane' : 'secondary';
+    const carriesLead =
+      index === lead ||
+      (leadLane !== null && lane.sourceTracks.every((source) => leadLane.sourceTracks.includes(source)));
+    const role: LaneRole = merged ? 'merged' : carriesLead ? 'lead' : lead === null ? 'lane' : 'secondary';
     const label = opts.label(lane.sourceTracks);
     const strength = opts.strength(lane.sourceTracks);
     const distance = Math.abs(lane.zBase - playerZ);
@@ -174,7 +177,7 @@ export function planLaneAnnotation(opts: AnnotationOptions): LaneAnnotation | nu
   return {
     signs,
     blocks,
-    player: { x: opts.playerX ?? opts.minX - 1, y: opts.y, z: playerZ },
+    player: { x: opts.playerX ?? opts.minX - 1, y: opts.y + 1, z: playerZ },
     singleLane,
     spreadZ,
   };

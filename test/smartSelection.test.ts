@@ -44,6 +44,9 @@ describe('smart song classification', () => {
 });
 
 describe('smart merge thresholds', () => {
+  it('uses an accepted sharing candidate below the merge threshold', () => {
+    expect(decideMerge('multi-instrument', { off: 21, share: 11 })).toEqual({ mode: 'share', radiusZ: 11 });
+  });
   it('uses off below 30, same at 30-48, and the narrowest candidate above 48', () => {
     expect(decideMerge('multi-instrument', { off: 29 })).toEqual({ mode: 'off', radiusZ: 29 });
     expect(decideMerge('multi-instrument', { off: 30, same: 28 })).toEqual({

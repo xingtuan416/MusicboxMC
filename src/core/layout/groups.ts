@@ -104,7 +104,7 @@ export function mapTrackNotes(options: MapTrackNotesOptions): {
     } else if (voicing.kind === 'instrument') {
       result = mapPitchToInstrument(note.midi, voicing.instrument, outOfRange, transpose, octaveOffset);
     } else {
-      const drum = mapDrumNote(note.midi, trackName);
+      const drum = mapDrumNote(note.midi, trackName, voicing.extended);
       if (drum === null) {
         droppedDrums += 1;
         continue;

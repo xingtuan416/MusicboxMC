@@ -131,10 +131,8 @@ Java 1.20.4 对 basedrum、snare、hat 同样按音符盒的 `note` 值调音。
 先识别 GM 打击乐通道（零基 9，通常显示为第 10 通道），其余通道使用旋律 GM 音色表。
 
 1. **通道 9（打击乐）**
-   - 音符 35/36 → basedrum
-   - 38/40 → snare
-   - 42/44/46 → hat
-   - 不在这三组里的音符：查轨道名；名字能识别成乐器就用（例如 Cow Bell → cow_bell）；否则丢弃，并汇总一条警告。
+   - 按第 4.2 节逐音映射全部 47 个 GM 1 鼓键。
+   - 超出 35–81 的音符改用轨道名识别。仍无法匹配的音符会丢弃，并汇总成一条警告。
 2. **非通道 9**
    - GM 音色号查 4.4 的表；查到就用。
    - 查不到（音色号缺失或不在表里）→ 查轨道名。
@@ -142,36 +140,47 @@ Java 1.20.4 对 basedrum、snare、hat 同样按音符盒的 `note` 值调音。
 
 `parseMidi` 读取原始 MTrk 事件，先按通道和音高配对按下与松开，再按通道和按下时的 program 归组。每个逻辑轨继承源轨名。Format 0 的单条 MTrk 因此也能形成多个 `TrackModel`。
 
-### 4.2 通道 9 的例外
+### 4.2 通道 9 的标准鼓键
 
-你这份文件的 Cow Bell 在通道 9，但 Cow Bell 是有音高乐器。规则保证它不会因为通道 9 被当成鼓丢掉：鼓音符表里没有 56，于是落到「查轨道名」，名字命中 Cow Bell。
+GM 1 用 MIDI 键号选择打击乐音色。MusicboxMC 用下表的音符盒声音近似，同组音符使用同一个音色。牛铃 56 直接映射，混在任意鼓轨里都能保留。各组统一写 `note=0`。[MIDI 协会的鼓键映射说明](https://midi.org/midi-ci-profile-for-default-drum-note-map) · [Yamaha 标准鼓组键号表](https://download.yamaha.com/files/tcm%3A39-318145)
+
+| 音符盒   | MIDI 键号                                            | 常见声音                     |
+| -------- | ---------------------------------------------------- | ---------------------------- |
+| basedrum | 35、36、41、43、45、47、48、50、61、64、66           | 底鼓、通通鼓、低音手鼓       |
+| snare    | 37–40、60、62、63、65、78、79                        | 边击、军鼓、拍手、高音手鼓   |
+| hat      | 42、44、46、49、51、52、54、55、57–59、69、70、73–77 | 踩镲、吊镲、沙锤、刮瓜、木块 |
+| cow_bell | 53、56、67、68                                       | 镲铃、牛铃、阿哥哥铃         |
+| pling    | 71、72                                               | 哨音                         |
+| chime    | 80、81                                               | 三角铁                       |
 
 ### 4.3 轨道名别名（按最长匹配优先）
 
 匹配时先查最具体的词，避免「Bass Drum」被当成「Bass」、「Iron Xylophone」被当成「Xylophone」、「Cow Bell」被当成「Bell」。英文按词边界匹配，避免「Contrabass」误中「bass」；中文按子串匹配。
 
-| 乐器           | 英文别名                                                               | 中文别名                 |
-| -------------- | ---------------------------------------------------------------------- | ------------------------ |
-| basedrum       | bass drum, basedrum, bassdrum, kick                                    | 底鼓, 大鼓               |
-| snare          | snare                                                                  | 军鼓, 小鼓               |
-| hat            | hi-hat, hihat, click, hat                                              | 踩镲, 镲                 |
-| iron_xylophone | iron xylophone, vibraphone                                             | 铁木琴, 颤音琴           |
-| cow_bell       | cow bell, cowbell                                                      | 牛铃                     |
-| xylophone      | xylophone, marimba                                                     | 木琴, 马林巴             |
-| chime          | chime, glockenspiel                                                    | 钟琴                     |
-| bell           | bell, tubular bells, bells                                             | 铃, 钟                   |
-| flute          | flute, piccolo, recorder                                               | 长笛, 短笛, 竖笛         |
-| guitar         | guitar                                                                 | 吉他                     |
-| banjo          | banjo, sitar, shamisen, koto                                           | 班卓, 西塔琴, 三味线, 筝 |
-| didgeridoo     | didgeridoo                                                             | 迪吉里杜管               |
-| bit            | bit, square, synth                                                     | 比特, 方波, 合成         |
-| pling          | pling, electric piano, e.piano, e. piano                               | 电钢琴                   |
-| bass           | bass                                                                   | 贝斯, 低音               |
-| harp           | harp, piano, harpsichord, violin, viola, fiddle, organ, choir, strings | 竖琴, 钢琴               |
+| 乐器           | 英文别名                                                                                             | 中文别名                                                               |
+| -------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| basedrum       | bass drum, basedrum, bassdrum, kick                                                                  | 底鼓, 大鼓                                                             |
+| snare          | snare                                                                                                | 军鼓, 小鼓                                                             |
+| hat            | hi-hat, hihat, click, hat                                                                            | 踩镲, 镲                                                               |
+| iron_xylophone | iron xylophone, vibraphone                                                                           | 铁木琴, 颤音琴                                                         |
+| cow_bell       | cow bell, cowbell                                                                                    | 牛铃                                                                   |
+| xylophone      | xylophone, marimba                                                                                   | 木琴, 马林巴                                                           |
+| chime          | chime, glockenspiel                                                                                  | 钟琴                                                                   |
+| bell           | bell, tubular bells, bells                                                                           | 铃, 钟                                                                 |
+| flute          | flute, piccolo, recorder                                                                             | 长笛, 短笛, 竖笛                                                       |
+| guitar         | guitar                                                                                               | 吉他                                                                   |
+| banjo          | banjo, sitar, shamisen, koto                                                                         | 班卓, 西塔琴, 三味线, 筝                                               |
+| didgeridoo     | didgeridoo                                                                                           | 迪吉里杜管                                                             |
+| bit            | bit, square, synth, violin, viola, fiddle, organ, choir, strings, sax, saxophone, oboe, english horn | 比特, 方波, 合成, 小提琴, 中提琴, 弦乐, 管风琴, 萨克斯, 双簧管, 单簧管 |
+| pling          | pling, electric piano, e.piano, e. piano                                                             | 电钢琴                                                                 |
+| bass           | bass, timpani                                                                                        | 贝斯, 低音, 定音鼓                                                     |
+| harp           | harp, piano, harpsichord                                                                             | 竖琴, 钢琴                                                             |
 
 完整别名表以 `src/core/palette/instrumentMap.ts` 为准；这里只列常用项。
 
-### 4.4 GM 128 音色映射表（待逐行确认）
+### 4.4 GM 128 音色映射表
+
+GM 程序号采用零基编号。映射优先保留音高与大致音区，音色由可用的音符盒采样近似。定音鼓和旋律通鼓在旋律通道使用低音映射，保留输入的音程。
 
 | #   | GM 音色                 | 音符盒乐器     |
 | --- | ----------------------- | -------------- |
@@ -191,18 +200,18 @@ Java 1.20.4 对 basedrum、snare、hat 同样按音符盒的 `note` 值调音。
 | 13  | Xylophone               | xylophone      |
 | 14  | Tubular Bells           | bell           |
 | 15  | Dulcimer                | banjo          |
-| 16  | Drawbar Organ           | harp           |
-| 17  | Percussive Organ        | harp           |
+| 16  | Drawbar Organ           | bit            |
+| 17  | Percussive Organ        | bit            |
 | 18  | Rock Organ              | bit            |
-| 19  | Church Organ            | harp           |
-| 20  | Reed Organ              | harp           |
+| 19  | Church Organ            | bit            |
+| 20  | Reed Organ              | bit            |
 | 21  | Accordion               | bit            |
 | 22  | Harmonica               | bit            |
 | 23  | Tango Accordion         | bit            |
 | 24  | Acoustic Guitar (nylon) | guitar         |
 | 25  | Acoustic Guitar (steel) | guitar         |
 | 26  | Electric Guitar (jazz)  | guitar         |
-| 27  | Electric Guitar (clean) | pling          |
+| 27  | Electric Guitar (clean) | guitar         |
 | 28  | Electric Guitar (muted) | guitar         |
 | 29  | Overdriven Guitar       | bit            |
 | 30  | Distortion Guitar       | bit            |
@@ -215,22 +224,22 @@ Java 1.20.4 对 basedrum、snare、hat 同样按音符盒的 `note` 值调音。
 | 37  | Slap Bass 2             | bass           |
 | 38  | Synth Bass 1            | bass           |
 | 39  | Synth Bass 2            | bass           |
-| 40  | Violin                  | harp           |
-| 41  | Viola                   | harp           |
+| 40  | Violin                  | bit            |
+| 41  | Viola                   | bit            |
 | 42  | Cello                   | didgeridoo     |
 | 43  | Contrabass              | didgeridoo     |
-| 44  | Tremolo Strings         | harp           |
+| 44  | Tremolo Strings         | bit            |
 | 45  | Pizzicato Strings       | guitar         |
 | 46  | Orchestral Harp         | harp           |
-| 47  | Timpani                 | basedrum       |
-| 48  | String Ensemble 1       | harp           |
-| 49  | String Ensemble 2       | harp           |
-| 50  | SynthStrings 1          | harp           |
-| 51  | SynthStrings 2          | harp           |
-| 52  | Choir Aahs              | harp           |
-| 53  | Voice Oohs              | harp           |
-| 54  | Synth Voice             | harp           |
-| 55  | Orchestra Hit           | basedrum       |
+| 47  | Timpani                 | bass           |
+| 48  | String Ensemble 1       | bit            |
+| 49  | String Ensemble 2       | bit            |
+| 50  | SynthStrings 1          | bit            |
+| 51  | SynthStrings 2          | bit            |
+| 52  | Choir Aahs              | bit            |
+| 53  | Voice Oohs              | bit            |
+| 54  | Synth Voice             | bit            |
+| 55  | Orchestra Hit           | bit            |
 | 56  | Trumpet                 | bit            |
 | 57  | Trombone                | didgeridoo     |
 | 58  | Tuba                    | didgeridoo     |
@@ -264,10 +273,10 @@ Java 1.20.4 对 basedrum、snare、hat 同样按音符盒的 `note` 值调音。
 | 86  | Lead 7 (fifths)         | bit            |
 | 87  | Lead 8 (bass + lead)    | bit            |
 | 88  | Pad 1 (new age)         | harp           |
-| 89  | Pad 2 (warm)            | harp           |
-| 90  | Pad 3 (polysynth)       | harp           |
-| 91  | Pad 4 (choir)           | harp           |
-| 92  | Pad 5 (bowed)           | harp           |
+| 89  | Pad 2 (warm)            | bit            |
+| 90  | Pad 3 (polysynth)       | bit            |
+| 91  | Pad 4 (choir)           | bit            |
+| 92  | Pad 5 (bowed)           | bit            |
 | 93  | Pad 6 (metallic)        | chime          |
 | 94  | Pad 7 (halo)            | chime          |
 | 95  | Pad 8 (sweep)           | chime          |
@@ -285,14 +294,14 @@ Java 1.20.4 对 basedrum、snare、hat 同样按音符盒的 `note` 值调音。
 | 107 | Koto                    | banjo          |
 | 108 | Kalimba                 | pling          |
 | 109 | Bag Pipe                | didgeridoo     |
-| 110 | Fiddle                  | harp           |
+| 110 | Fiddle                  | bit            |
 | 111 | Shanai                  | bit            |
 | 112 | Tinkle Bell             | bell           |
 | 113 | Agogo                   | cow_bell       |
 | 114 | Steel Drums             | xylophone      |
 | 115 | Woodblock               | hat            |
 | 116 | Taiko Drum              | basedrum       |
-| 117 | Melodic Tom             | basedrum       |
+| 117 | Melodic Tom             | bass           |
 | 118 | Synth Drum              | snare          |
 | 119 | Reverse Cymbal          | hat            |
 | 120 | Guitar Fret Noise       | guitar         |
@@ -304,7 +313,7 @@ Java 1.20.4 对 basedrum、snare、hat 同样按音符盒的 `note` 值调音。
 | 126 | Applause                | snare          |
 | 127 | Gunshot                 | basedrum       |
 
-这张表是提案，评审时可以逐行改；改完实现时它就是唯一的映射来源。
+运行时使用 `src/core/palette/instrumentMap.ts` 的映射。扩展模式如需避开资源包占用的音色，再按第 3.3 节替换。
 
 ## 5. 音高映射
 
@@ -371,7 +380,7 @@ note = midi + 12 * transpose + 12 * k - A
 - `src/core/palette/instrumentMap.ts`
   - `GM_INSTRUMENTS`：128 项表。
   - `instrumentFromName()`：最长匹配、中英文别名。
-  - `drumInstrument()`：35/36、38/40、42/44/46。
+  - `drumInstrument()`：GM 1 鼓键 35–81，表外按轨道名尝试匹配。
   - `detectTrack(track)`：返回乐器 + 来源（gm/name/drum/fallback）。
 - `src/core/palette/pitchMap.ts` 的 `mapPitch` 用于五槽模式。`src/core/palette/instrumentPitch.ts` 提供 `mapPitchToInstrument` 和 `mapDrumNote`。
   - `MappedPitch` 保持兼容；新函数返回带 `instrument` 和 `block` 的结构。
@@ -508,7 +517,7 @@ note = midi + 12 * transpose + 12 * k - A
 - 16 种乐器的底块、旋律映射的锚点和音域、鼓映射的音符值。
 - GM 表 128 项完整、无缺号。
 - 名称别名的最长匹配（Bass Drum 不落 Bass、Iron Xylophone 不落 Xylophone、Cow Bell 不落 Bell）。
-- 通道 9 映射与 Cow Bell 例外。
+- 通道 9 的 47 个标准鼓键都能映射，不依赖轨道名。
 - 整轨八度选择：能全放下时选 `|k|` 最小；放不下时超界最少；跨度 >24 的兜底。
 - `mapPitchToInstrument` 的边界、clamp、drop、transpose。
 - 扩展模式替代表。

@@ -1,8 +1,11 @@
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { planLaneSharing } from '../src/core/arrangement/laneSharing';
 import { chordCapacity } from '../src/core/layout/model';
 import { generate, measureLayout } from '../src/main/generate';
+import { writeSong } from './helpers/smf';
 
 const FIXTURE = resolve('test/fixtures/happy-birthday-16.mid');
 
@@ -184,6 +187,29 @@ describe('lane sharing through generation', () => {
     expect(shared.sharedLanes).toBeGreaterThan(0);
     expect(shared.trackCount).toBeLessThan(plain.trackCount);
     expect(shared.size.z).toBeLessThanOrEqual(plain.size.z);
+  });
+
+  it('still folds a sparse guest when the host was split into two physical lanes', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'musicbox-split-fold-'));
+    try {
+      const input = join(folder, 'split.mid');
+      const chord = Array.from({ length: 16 }, (_, index) => ({ midi: 55 + index, tick: 0 }));
+      writeSong(input, [
+        { program: 0, notes: chord },
+        { program: 0, notes: chord },
+        { program: 32, notes: [{ midi: 49, tick: 480 }] },
+      ]);
+      const options = { instrumentMode: 'native', mergeSameInstrument: true, leadTrackIndex: 0 } as const;
+      const plain = generate(input, options).result;
+      expect(plain.warnings.some((warning) => warning.code === 'TRACK_SPLIT')).toBe(true);
+      const folded = generate(input, { ...options, laneSharing: true }).result;
+      expect(folded.laneSharing?.groups).toEqual([[0, 1, 2]]);
+      expect(folded.laneSharing?.borrowed).toEqual([{ guest: 2, host: 0, hostTracks: [0, 1] }]);
+      expect(folded.stats.outputTrackCount).toBe(plain.stats.outputTrackCount - 1);
+      expect(folded.stats.noteBlockCount).toBe(33);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it('says so when a merge left no sparse lane to fold', () => {

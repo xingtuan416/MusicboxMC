@@ -14,12 +14,12 @@ export interface RegionSlice {
 interface Column {
   x: number;
   z: number;
-  trackIndex: number;
+  lane: number;
   blocks: BlockPlacement[];
 }
 
 interface Band {
-  trackIndex: number;
+  lane: number;
   x0: number;
   x1: number;
   z0: number;
@@ -57,7 +57,7 @@ function columnKey(x: number, z: number): string {
  */
 export function sliceRegions(result: LayoutResult): RegionSlice[] {
   const columns = new Map<string, Column>();
-  for (const tr of result.tracks) {
+  for (const [lane, tr] of result.tracks.entries()) {
     for (const block of tr.placements) {
       const key = columnKey(block.pos.x, block.pos.z);
       const existing = columns.get(key);
@@ -65,7 +65,7 @@ export function sliceRegions(result: LayoutResult): RegionSlice[] {
         existing.blocks.push(block);
         continue;
       }
-      columns.set(key, { x: block.pos.x, z: block.pos.z, trackIndex: tr.trackIndex, blocks: [block] });
+      columns.set(key, { x: block.pos.x, z: block.pos.z, lane, blocks: [block] });
     }
   }
 
@@ -77,28 +77,6 @@ export function sliceRegions(result: LayoutResult): RegionSlice[] {
   }
   for (const row of rowCells.values()) row.sort((a, b) => a.x - b.x);
 
-  /** True when [x0..x1] x [z0..z1] holds a block of a track other than trackIndex. */
-  function holdsForeignBlock(trackIndex: number, x0: number, x1: number, z0: number, z1: number): boolean {
-    for (let z = z0; z <= z1; z += 1) {
-      const row = rowCells.get(z);
-      if (!row) continue;
-      let low = 0;
-      let high = row.length;
-      while (low < high) {
-        const mid = (low + high) >> 1;
-        const cell = row[mid];
-        if (cell === undefined || cell.x < x0) low = mid + 1;
-        else high = mid;
-      }
-      for (let index = low; index < row.length; index += 1) {
-        const cell = row[index];
-        if (cell === undefined || cell.x > x1) break;
-        if (cell.trackIndex !== trackIndex) return true;
-      }
-    }
-    return false;
-  }
-
   const bands: Band[] = [];
   const open = new Map<string, Band>();
   const rowKeys = [...rowCells.keys()].sort((a, b) => a - b);
@@ -107,18 +85,18 @@ export function sliceRegions(result: LayoutResult): RegionSlice[] {
     const runs: Band[] = [];
     let run: Band | null = null;
     for (const column of row) {
-      if (run && run.trackIndex === column.trackIndex) {
+      if (run && run.lane === column.lane) {
         run.x1 = column.x;
         run.columns.push(column);
         continue;
       }
-      run = { trackIndex: column.trackIndex, x0: column.x, x1: column.x, z0: z, z1: z, columns: [column] };
+      run = { lane: column.lane, x0: column.x, x1: column.x, z0: z, z1: z, columns: [column] };
       runs.push(run);
     }
 
     const next = new Map<string, Band>();
     for (const candidate of runs) {
-      const key = `${candidate.trackIndex}:${candidate.x0}:${candidate.x1}`;
+      const key = `${candidate.lane}:${candidate.x0}:${candidate.x1}`;
       const previous = open.get(key);
       if (previous && previous.z1 === z - 1) {
         previous.z1 = z;
@@ -133,14 +111,13 @@ export function sliceRegions(result: LayoutResult): RegionSlice[] {
     for (const [key, band] of next) open.set(key, band);
   }
 
-  // A track whose own bounding box already avoids every other track can stay one region; the
-  // bands only exist to carve out the columns that a taller track would otherwise claim as air.
+  // A lane can stay whole only when its bounding box is disjoint from the other lanes.
   const merged = new Map<
     number,
-    { trackIndex: number; x0: number; x1: number; z0: number; z1: number; columns: Column[] }
+    { lane: number; x0: number; x1: number; z0: number; z1: number; columns: Column[] }
   >();
   for (const band of bands) {
-    const box = merged.get(band.trackIndex);
+    const box = merged.get(band.lane);
     if (box) {
       box.x0 = Math.min(box.x0, band.x0);
       box.x1 = Math.max(box.x1, band.x1);
@@ -149,8 +126,8 @@ export function sliceRegions(result: LayoutResult): RegionSlice[] {
       for (const column of band.columns) box.columns.push(column);
       continue;
     }
-    merged.set(band.trackIndex, {
-      trackIndex: band.trackIndex,
+    merged.set(band.lane, {
+      lane: band.lane,
       x0: band.x0,
       x1: band.x1,
       z0: band.z0,
@@ -159,21 +136,27 @@ export function sliceRegions(result: LayoutResult): RegionSlice[] {
     });
   }
 
-  const keepWhole = new Set<number>();
-  for (const [trackIndex, box] of merged) {
-    if (!holdsForeignBlock(trackIndex, box.x0, box.x1, box.z0, box.z1)) keepWhole.add(trackIndex);
+  const keepWhole = new Set(merged.keys());
+  const byRow = [...merged.values()].sort((a, b) => a.z0 - b.z0);
+  for (const [index, box] of byRow.entries()) {
+    for (let next = index + 1; next < byRow.length; next++) {
+      const other = byRow[next]!;
+      if (other.z0 > box.z1) break;
+      if (other.x0 > box.x1 || box.x0 > other.x1) continue;
+      keepWhole.delete(box.lane);
+      keepWhole.delete(other.lane);
+    }
   }
 
-  const groups: { trackIndex: number; x0: number; x1: number; z0: number; z1: number; columns: Column[] }[] =
-    [];
+  const groups: { lane: number; x0: number; x1: number; z0: number; z1: number; columns: Column[] }[] = [];
   for (const band of bands) {
-    const whole = keepWhole.has(band.trackIndex) ? merged.get(band.trackIndex) : undefined;
+    const whole = keepWhole.has(band.lane) ? merged.get(band.lane) : undefined;
     if (whole) {
       if (!groups.includes(whole)) groups.push(whole);
       continue;
     }
     groups.push({
-      trackIndex: band.trackIndex,
+      lane: band.lane,
       x0: band.x0,
       x1: band.x1,
       z0: band.z0,
@@ -197,7 +180,7 @@ export function sliceRegions(result: LayoutResult): RegionSlice[] {
 
     const position = { x: group.x0, y: minY, z: group.z0 };
     slices.push({
-      trackIndex: group.trackIndex,
+      trackIndex: result.tracks[group.lane]!.trackIndex,
       position,
       size: { x: group.x1 - group.x0 + 1, y: maxY - minY + 1, z: group.z1 - group.z0 + 1 },
       blocks: blocks.map((block) => ({

@@ -298,6 +298,7 @@ function layoutOptions(
   const config: Partial<LayoutConfig> = {};
   if (options.baseTps !== undefined) config.baseTps = options.baseTps;
   if (options.dMax !== undefined) config.dMax = options.dMax;
+  if (options.redstoneLayout !== undefined) config.redstoneLayout = options.redstoneLayout;
 
   return {
     config,
@@ -396,6 +397,7 @@ function laneFoldPlan(
           ? [track.trackIndex]
           : [];
     const rep = sources[0] ?? track.trackIndex;
+    if (sourcesByRep.has(rep)) continue;
     sourcesByRep.set(rep, sources);
     laneTracks.push({ index: rep, ticks: sources.flatMap((source) => ticks.get(source) ?? []) });
   }
@@ -430,11 +432,19 @@ function laneFoldPlan(
  * the interface lists source tracks, so the representative is expanded back to all of them.
  */
 function laneSharingInfo(plan: LaneSharePlan, expand?: (index: number) => number[]): LaneSharingInfo {
+  const sources = expand ?? ((index: number) => [index]);
   return {
-    groups: plan.groups.map((group) => group.flatMap((index) => (expand ? expand(index) : [index]))),
-    borrowed: plan.borrowed,
-    collector: plan.collector,
-    kept: plan.kept,
+    groups: plan.groups.map((group) => group.flatMap(sources)),
+    borrowed: plan.borrowed.flatMap(({ guest, host }) => {
+      const hostTracks = sources(host);
+      return sources(guest).map((source) => ({
+        guest: source,
+        host,
+        ...(hostTracks.length > 1 ? { hostTracks } : {}),
+      }));
+    }),
+    collector: plan.collector.flatMap(sources),
+    kept: plan.kept.flatMap(sources),
   };
 }
 
@@ -587,6 +597,7 @@ interface PlanContext {
   options: GenerateOptions;
   byTrack: Record<number, TrackAssignment>;
   excluded: ReadonlySet<number>;
+  silent: ReadonlySet<number>;
   baseTps: number;
   lanePlan: ReturnType<typeof buildLaneOrder>;
   /** Apply the lead-centred lane order; false keeps the historical order and Z origin. */
@@ -613,7 +624,7 @@ interface PlannedLayout {
  * numbers the interface reports cannot drift from the file it would write.
  */
 function planLayout(ctx: PlanContext): PlannedLayout {
-  const { song, options, byTrack, excluded, baseTps, lanePlan, category, smartEnabled } = ctx;
+  const { song, options, byTrack, baseTps, lanePlan, category, smartEnabled } = ctx;
   // Centring is a user setting, so every candidate is built in the order the file will use.
   const laneOrder = ctx.centerLead ? lanePlan.laneOrder : [];
   const ticks = trackTicks(song, baseTps);
@@ -647,7 +658,7 @@ function planLayout(ctx: PlanContext): PlannedLayout {
     off: ReturnType<typeof layout>,
   ): { value: ReturnType<typeof layout>; plan: LaneSharePlan } | null => {
     if (options.laneSharing !== true) return null;
-    const plan = shareLanesFor(options, ticks, excluded, lanePlan.leadTrackIndex, lanePlan.laneOrder);
+    const plan = shareLanesFor(options, ticks, ctx.silent, lanePlan.leadTrackIndex, lanePlan.laneOrder);
     if (plan === null) {
       shareOutcome = 'no-plan';
       return null;
@@ -864,7 +875,7 @@ function planLayout(ctx: PlanContext): PlannedLayout {
   }
 
   // A share candidate that lost to a narrower merge is not a failure, it simply did not win.
-  if (mergeMode === 'share' || laneFoldOutcome === 'applied') shareOutcome = 'applied';
+  if (mergeMode === 'share') shareOutcome = 'applied';
   else if (mergeMode === 'force') shareOutcome = 'merged';
   else if (mergeMode === 'same') {
     // "Merged into one lane" was the wrong story here: the merge kept several lanes, and
@@ -886,22 +897,10 @@ function planLayout(ctx: PlanContext): PlannedLayout {
   };
 }
 
-/** Prepare diagnostics and a deferred encoder for one source and option snapshot. */
-export function prepareGeneration(
-  path: string,
-  rawOptions: GenerateOptions = {},
-  routeOnly = false,
-  progress?: Progress,
-): PreparedGeneration {
-  const options = sanitizeGenerateOptions(rawOptions);
-  const start = Date.now();
-  const presets = options.speedPresets ?? DEFAULT_PRESETS;
+function prepareSongContext(path: string, options: GenerateOptions) {
   const baseTps = options.baseTps ?? DEFAULT_LAYOUT_CONFIG.baseTps;
-
-  progress?.('read');
   const song = parseMidi(readFileSync(path));
   const base = analyze(song, path, baseTps);
-  progress?.('layout');
   const excluded = new Set(options.excludeTracks ?? []);
   const activeTrackIndices = new Set(
     base.tracks
@@ -911,7 +910,9 @@ export function prepareGeneration(
   const nativeAssignments = assignTracks(song, 'native');
   const category: SongCategory = classifySong(nativeAssignments, activeTrackIndices);
   const smartEnabled = options.smartSelection === true;
-  const smartMode = smartEnabled ? smartModeFor(category, midiBounds(base.tracks, activeTrackIndices)) : null;
+  const smartMode = smartEnabled
+    ? smartModeFor(category, midiBounds(base.tracks, activeTrackIndices, options.transpose))
+    : null;
   const instrumentMode = smartMode ?? resolveMode(options);
   const assignments = assignTracks(song, instrumentMode);
   // Excluded tracks must disappear from every derived view, not just from the notes:
@@ -925,6 +926,52 @@ export function prepareGeneration(
   // Z that belongs to no lane, so this is no longer conditional on smart routing.
   const { silent, resourcePackRecommended } = inspectVoicing(song, byTrack, excluded, options);
   const lanePlan = buildLaneOrder(base.tracks, silent, options.leadTrackIndex);
+
+  return {
+    song,
+    options,
+    base,
+    baseTps,
+    excluded,
+    activeAssignments,
+    lanePlan,
+    byTrack,
+    silent,
+    centerLead,
+    category,
+    smartEnabled,
+    instrumentMode,
+    resourcePackRecommended,
+  };
+}
+
+/** Prepare diagnostics and a deferred encoder for one source and option snapshot. */
+export function prepareGeneration(
+  path: string,
+  rawOptions: GenerateOptions = {},
+  routeOnly = false,
+  progress?: Progress,
+): PreparedGeneration {
+  const options = sanitizeGenerateOptions(rawOptions);
+  const start = Date.now();
+  const presets = options.speedPresets ?? DEFAULT_PRESETS;
+  const baseTps = options.baseTps ?? DEFAULT_LAYOUT_CONFIG.baseTps;
+
+  progress?.('read');
+  const context = prepareSongContext(path, options);
+  const {
+    song,
+    base,
+    excluded,
+    activeAssignments,
+    lanePlan,
+    silent,
+    category,
+    smartEnabled,
+    instrumentMode,
+    resourcePackRecommended,
+  } = context;
+  progress?.('layout');
 
   if (options.commandPlayback) {
     const commandSmart: SmartSelectionInfo | undefined = smartEnabled
@@ -969,19 +1016,7 @@ export function prepareGeneration(
 
   let planned: PlannedLayout;
   try {
-    planned = planLayout({
-      song,
-      options,
-      byTrack,
-      excluded,
-      baseTps,
-      lanePlan,
-      centerLead,
-      category,
-      smartEnabled,
-      instrumentMode,
-      resourcePackRecommended,
-    });
+    planned = planLayout(context);
   } catch (e) {
     return {
       result: failure({
@@ -994,7 +1029,7 @@ export function prepareGeneration(
     };
   }
   const { result, smartSelection, laneSharing } = planned;
-  const context = { base, durationSec: song.durationSec, presets, baseTps };
+  const metadata = { base, durationSec: song.durationSec, presets, baseTps };
   if (!result.tracks.some((track) => track.placements.length > 0)) {
     const f = failure({
       base,
@@ -1007,7 +1042,7 @@ export function prepareGeneration(
     f.outOfRangeNotes = result.warnings.filter((w) => w.code === 'OUT_OF_RANGE').length;
     return { result: f };
   }
-  if (routeOnly) return { result: routingResult(context, smartSelection) };
+  if (routeOnly) return { result: routingResult(metadata, smartSelection) };
 
   try {
     progress?.('preview');
@@ -1090,13 +1125,22 @@ export function prepareGeneration(
         preview: buildPreview(slices),
         previewLanes: result.tracks.flatMap((track) => {
           const first = track.taps[0]?.notes[0];
-          return first ? [{ trackIndex: track.trackIndex, x: first.notePos.x, z: track.zBase }] : [];
+          return first
+            ? [
+                {
+                  trackIndex: track.trackIndex,
+                  sourceIndices: track.sourceIndices,
+                  x: first.notePos.x,
+                  z: track.zBase,
+                },
+              ]
+            : [];
         }),
       },
       encode,
     };
   } catch (error) {
-    const f = failure({ ...context, error: '准备投影失败：' + describeCoreError(error) });
+    const f = failure({ ...metadata, error: '准备投影失败：' + describeCoreError(error) });
     f.warnings = result.warnings;
     f.outOfRangeNotes = result.warnings.filter((warning) => warning.code === 'OUT_OF_RANGE').length;
     return { result: f };
@@ -1148,61 +1192,70 @@ export function generate(
 export function measureLayout(path: string, rawOptions: GenerateOptions = {}): LayoutMeasure {
   const started = Date.now();
   const options = sanitizeGenerateOptions(rawOptions);
-  const song = parseMidi(readFileSync(path));
-  const base = analyze(song, path);
-  const excluded = new Set(options.excludeTracks ?? []);
-  const activeTrackIndices = new Set(
-    base.tracks
-      .filter((track) => !excluded.has(track.index) && track.noteCount > 0)
-      .map((track) => track.index),
-  );
-  const nativeAssignments = assignTracks(song, 'native');
-  const category = classifySong(nativeAssignments, activeTrackIndices);
-  const smartEnabled = options.smartSelection === true;
-  const smartMode = smartEnabled ? smartModeFor(category, midiBounds(base.tracks, activeTrackIndices)) : null;
-  const instrumentMode = smartMode ?? resolveMode(options);
-  const assignments = assignTracks(song, instrumentMode);
-  const byTrack: Record<number, TrackAssignment> = {};
-  for (const assignment of assignments) {
-    if (!excluded.has(assignment.trackIndex)) byTrack[assignment.trackIndex] = assignment;
+  const context = prepareSongContext(path, options);
+  const sourceTrackCount = context.song.tracks.filter((track) => !context.silent.has(track.index)).length;
+  if (options.commandPlayback) {
+    const { region, totalTicks, warnings } = buildCommandPlayback(context.song, {
+      ...options,
+      regions: PALETTE_REGIONS,
+      assignments: voicingMap(context.activeAssignments),
+    });
+    assertLitematicVolume([region]);
+    return {
+      size: region.size,
+      min: region.position,
+      playerZ: 0,
+      hearingRadius: 0,
+      trackCount: 1,
+      sourceTrackCount,
+      regionCount: 1,
+      noteBlockCount: 0,
+      blockCount: region.blocks.filter((block) => block.state.name !== 'minecraft:air').length,
+      totalTicks,
+      mergeMode: 'off',
+      sharedLanes: 0,
+      shareOutcome: 'disabled',
+      candidates: [],
+      annotatedSigns: 0,
+      annotatedExtraX: 0,
+      riddenLanes: 0,
+      elapsedMs: Date.now() - started,
+      warnings: warnings.length + assignmentWarnings(context.activeAssignments).length,
+    };
   }
-  // Same routing rules as generate(): the lead track exists for every song and the lanes
-  // are ordered by loudness, whether or not smart routing is on.
-  const centerLead = options.centerLead !== false;
-  const { silent, resourcePackRecommended } = inspectVoicing(song, byTrack, excluded, options);
-  const lanePlan = buildLaneOrder(base.tracks, silent, options.leadTrackIndex);
-  const baseTps = options.baseTps ?? DEFAULT_LAYOUT_CONFIG.baseTps;
-  // The very same planner the generator runs, so the readout cannot describe a file the
-  // user would not get: smart decisions, merges and lane sharing all happen here.
-  const planned = planLayout({
-    song,
-    options,
-    byTrack,
-    excluded,
-    baseTps,
-    lanePlan,
-    centerLead,
-    category,
-    smartEnabled,
-    instrumentMode,
-    resourcePackRecommended,
-  });
+  if (sourceTrackCount === 0) throw new Error('没有可生成的音符（可能全部被排除或音域策略丢弃）');
+  const planned = planLayout(context);
   const result = planned.result;
   const slices = sliceRegions(result);
   const placements = result.tracks.flatMap((track) => track.placements);
-  const annotatedSigns =
-    options.annotateLanes === false ? 0 : result.tracks.filter((track) => track.placements.length > 0).length;
+  const legend =
+    options.annotateLanes === false
+      ? null
+      : laneLegend(result, context.base.tracks, context.lanePlan.leadTrackIndex, context.silent);
+  const decoration = legend ? annotationSlice(legend.annotation) : null;
+  if (decoration) slices.push(decoration);
+  assertLitematicVolume(slices);
+  const min = { ...result.min };
+  const size = { ...result.size };
+  for (const slice of slices) {
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const far = Math.max(min[axis] + size[axis], slice.position[axis] + slice.size[axis]);
+      min[axis] = Math.min(min[axis], slice.position[axis]);
+      size[axis] = far - min[axis];
+    }
+  }
+  const annotatedSigns = legend?.info.signs.length ?? 0;
   return {
-    size: result.size,
-    min: result.min,
+    size,
+    min,
     playerZ: result.playerZ,
     hearingRadius: result.hearingRadius,
     trackCount: result.tracks.length,
-    sourceTrackCount: activeTrackIndices.size,
+    sourceTrackCount,
     // The sign wall is a region of its own, so the exported file has one more than the circuit.
-    regionCount: slices.length + (annotatedSigns > 0 ? 1 : 0),
+    regionCount: slices.length,
     noteBlockCount: placements.filter((placement) => placement.block === 'minecraft:note_block').length,
-    blockCount: placements.length,
+    blockCount: placements.length + (decoration?.blocks.length ?? 0),
     totalTicks: result.totalTicks,
     mergeMode: planned.mergeMode,
     sharedLanes: planned.laneSharing?.groups.length ?? 0,
