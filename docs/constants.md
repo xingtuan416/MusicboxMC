@@ -148,13 +148,13 @@
 
 ## 十一、导出格式
 
-| 量                 | 值                                                               | 来源       | 位置                                    |
-| ------------------ | ---------------------------------------------------------------- | ---------- | --------------------------------------- |
-| 1.20.4 dataVersion | 3700                                                             | [游戏事实] | `src/core/litematic/serialize.ts`       |
-| litematic 版本     | 6                                                                | [游戏事实] | `src/core/litematic/serialize.ts`       |
-| 压缩               | gzip                                                             | [实现选择] | `src/main/generate.ts`、`web/worker.ts` |
-| region 内方块索引  | `y × (sizeX × sizeZ) + z × sizeX + x`                            | [格式事实] | `src/core/litematic/serialize.ts`       |
-| 每个 region        | 一条轨道一个（注释牌 +1）；被借道走廊穿过的高和弦轨道按 Z 行拆带 | [仓库约定] | `src/core/layout/regions.ts`            |
+| 量                 | 值                                                                                                                             | 来源       | 位置                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ---------- | -------------------------------------------------------------- |
+| 1.20.4 dataVersion | 3700                                                                                                                           | [游戏事实] | `src/core/litematic/serialize.ts`                              |
+| litematic 版本     | 6                                                                                                                              | [游戏事实] | `src/core/litematic/serialize.ts`                              |
+| 压缩               | gzip                                                                                                                           | [实现选择] | `src/main/generate.ts`、`web/worker.ts`                        |
+| region 内方块索引  | `y × (sizeX × sizeZ) + z × sizeX + x`                                                                                          | [格式事实] | `src/core/litematic/serialize.ts`                              |
+| 每个 region        | 一条轨道一个（注释牌 `trackIndex = -2`、自动接线启动区 `trackIndex = -3` 各独立占一区）；被借道走廊穿过的高和弦轨道按 Z 行拆带 | [仓库约定] | `src/core/layout/regions.ts`、`src/core/layout/startWiring.ts` |
 
 两处核对（2026-11-18，来源见第十八节）：
 
@@ -216,19 +216,22 @@
 
 ## 十六、界面默认值（`state`）
 
-| 字段                     | 默认值          | 位置                    |
-| ------------------------ | --------------- | ----------------------- |
-| 乐器模式                 | `extended`      | `src/renderer/state.js` |
-| dMax                     | 14              | `src/renderer/state.js` |
-| 超范围策略               | `warn`          | `src/renderer/state.js` |
-| 后端                     | `redstone`      | `src/renderer/state.js` |
-| 合并方式                 | `off`           | `src/renderer/state.js` |
-| 智能选择                 | 开              | `src/renderer/state.js` |
-| 借道                     | 开，稀疏上限 50 | `src/renderer/state.js` |
-| 主轨居中 / 注释牌 / 取电 | 全开            | `src/renderer/state.js` |
-| 作者名                   | `MusicboxMC`    | `src/renderer/state.js` |
-| 命令链预算               | 65536           | `src/renderer/state.js` |
-| baseTps                  | 20              | `src/renderer/state.js` |
+| 字段                                | 默认值          | 位置                    |
+| ----------------------------------- | --------------- | ----------------------- |
+| 乐器模式                            | `extended`      | `src/renderer/state.js` |
+| 整曲移调（`transposeSemitones`）    | `0`             | `src/renderer/state.js` |
+| dMax                                | 14              | `src/renderer/state.js` |
+| 红石布局（`redstoneLayout`）        | `conveyor`      | `src/renderer/state.js` |
+| 超范围策略                          | `warn`          | `src/renderer/state.js` |
+| 后端                                | `redstone`      | `src/renderer/state.js` |
+| 合并方式                            | `off`           | `src/renderer/state.js` |
+| 智能选择                            | 开              | `src/renderer/state.js` |
+| 借道                                | 开，稀疏上限 50 | `src/renderer/state.js` |
+| 主轨居中 / 注释牌 / 自动接线 / 取电 | 全开            | `src/renderer/state.js` |
+| 作者名                              | `MusicboxMC`    | `src/renderer/state.js` |
+| 命令链预算                          | 65536           | `src/renderer/state.js` |
+| baseTps                             | 20              | `src/renderer/state.js` |
+| 试听使用钢琴包音色（`sound`）       | 开              | `src/renderer/state.js` |
 
 ## 十七、实机复核与可调参数
 

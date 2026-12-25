@@ -26,7 +26,7 @@
 ![The MusicboxMC interface](images/interface.png)
 
 MusicboxMC reads a MIDI file, compiles it into a redstone circuit, and writes that
-circuit as a Litematica `.litematic` schematic. In builds with automatic wiring, paste the structure and press the stone
+circuit as a Litematica `.litematic` schematic. With automatic wiring (enabled by default), paste the structure and press the stone
 button on the gold block. With manual wiring, power all independent inputs on the same game tick.
 
 The hard part is not placing note blocks, it is timing. The generator quantises
@@ -37,9 +37,9 @@ of a song.
 
 ## Try it online
 
-[Open MusicboxMC in your browser](https://xingtuan.dpdns.org/app/). Play the built-in 95-note example or choose a MIDI file. Select tracks and download the resulting schematic. Processing runs locally. A phone can create the file. Playback requires Minecraft Java Edition and Litematica. Bedrock output is unavailable. [Sample MIDI](../test/fixtures/redstone-overture.mid) · [Web instructions in Chinese](web.md)
+[Open MusicboxMC in your browser](https://xingtuan.dpdns.org/app/). Play the built-in 95-note example or choose a MIDI file. Select tracks and download the resulting schematic. Processing runs locally. Automatic wiring and synchronized track pacing are enabled by default. A phone can create the file. Playback requires Minecraft Java Edition and Litematica. Bedrock output is unavailable. [Sample MIDI](../test/fixtures/redstone-overture.mid) · [Web instructions in Chinese](web.md)
 
-Windows v0.5.0 includes a demo, transposition, pre-export audition and automatic wiring. Use the stone button on the gold block to start playback. Keep the playing area loaded.
+Windows v0.5.0 includes a demo, transposition, pre-export audition, automatic wiring and synchronized track pacing. Use the stone button on the gold block to start playback. Keep the playing area loaded.
 
 ## Download
 
@@ -88,6 +88,8 @@ opens the wiring view centred on that cell, with the cell ringed — no hunting 
 by hand.
 
 ## What it does
+
+**Automatic wiring and synchronized pacing.** Both the web app and desktop app enable automatic wiring by default, feeding all independent redstone lines from one stone button on a gold block with matched repeater delays. Disable it to keep separate manual inputs. Long rest segments pace their dust along the shared progress of active tracks without changing musical timing.
 
 **Two redstone layouts.** Select the lateral layout or the default
 smooth-stone conveyor in the configuration step. The lateral layout fits dense

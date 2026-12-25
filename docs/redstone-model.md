@@ -91,6 +91,12 @@ whole song and passes it down.
 `TIMING_ADJUSTED` is reported when a note's actual firing tick differs from its
 quantised tick by more than the grid rounding plus the lead-in.
 
+## Automatic start wiring
+
+By default (`autoWire = true`), `core/layout/startWiring.ts` connects all independent redstone mainlines to a single stone button mounted on a gold block, skipping lines that already borrow power through lane riding. A single independent input is powered directly through the gold block; multi-input layouts branch outward from the middle Z row, placing trunk repeaters away from tap rows, compensating each branch delay so every mainline receives rising and falling edges on the same game tick, and renewing each output with a 1-tick repeater.
+
+The start distribution occupies its own region (`trackIndex = -3`), kept disjoint from lane signs (`trackIndex = -2`) and circuit tracks. Any added startup delay is applied to actual trigger ticks, total duration and pre-export audition while preserving song-relative warning coordinates. Disabling automatic wiring preserves the original per-line inputs and timing.
+
 ## Spatial alignment
 
 Independent tracks would naturally drift apart in X over a long song: a dense

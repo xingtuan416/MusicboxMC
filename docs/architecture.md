@@ -41,8 +41,9 @@ file.mid
 SongModel                       { tracks: TrackModel[], tempos, ppq, ... }
   │
   ├─ core/layout/index.ts  ──►  LayoutResult  { tracks: TrackSkeleton[], size, min, warnings }
-  │     │  core/layout/track.ts     one track: main line, chord branches, taps
-  │     └─ core/layout/forced.ts    one spine for the whole song (opt-in)
+  │     │  core/layout/track.ts       one track: main line, chord branches, taps, rest pacing
+  │     │  core/layout/forced.ts      one spine for the whole song (opt-in)
+  │     └─ core/layout/startWiring.ts single stone-button start distribution (default on)
   │
   └─ core/command/index.ts  ──►  CommandPlaybackResult { region, info, warnings }
         (independent backend; does not go through layout/)
@@ -94,6 +95,9 @@ Both frontends call `prepareSong` in `src/main/pipeline.ts`. It returns diagnost
 - **The opt-in single-spine layout** → `core/layout/forced.ts`, plus
   `core/layout/forcedValidation.ts`, which audits the produced block graph and
   refuses to export when it is unsafe.
+- **Automatic start wiring** → `core/layout/startWiring.ts`, which joins independent
+  redstone lines to one stone button with matched delays and writes its own region
+  (`trackIndex = -3`).
 - **Command-block playback** → `core/command/` (`index.ts` orchestrates; `schedule.ts`,
   `commands.ts` and `player.ts` hold the table, the command text and the layout).
 - **The `.litematic` binary format** → `core/litematic/`.
