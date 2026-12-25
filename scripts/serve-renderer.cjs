@@ -7,6 +7,7 @@ const CONTENT_TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png',
+  '.ogg': 'audio/ogg',
 };
 
 /**
@@ -37,7 +38,9 @@ function serveRenderer() {
       response.writeHead(404).end('not found');
       return;
     }
-    const target = inside === 'icon.png' && !existsSync(requested) ? join(builtRoot, inside) : requested;
+    const generated =
+      inside === 'icon.png' || /^audition-piano[/\\](bass|guitar|harp|flute|bell)\.ogg$/.test(inside);
+    const target = generated && !existsSync(requested) ? join(builtRoot, inside) : requested;
     if (!statSync(target, { throwIfNoEntry: false })?.isFile()) {
       response.writeHead(404).end('not found');
       return;
@@ -45,7 +48,7 @@ function serveRenderer() {
     response.writeHead(200, {
       'Content-Type': CONTENT_TYPES[extname(target)] ?? 'application/octet-stream',
       'Content-Security-Policy':
-        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
     });
     response.end(readFileSync(target));
   });

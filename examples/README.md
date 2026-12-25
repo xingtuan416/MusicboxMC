@@ -11,15 +11,15 @@ built.
 Typical use:
 
 ```bash
-npm run cli -- "examples/Flower Dance.mid"     # generate without opening the window
+npm run cli -- --midi "examples/Flower Dance.mid"     # inspect the MIDI without exporting
+npm run cli -- --midi "test/fixtures/redstone-overture.mid"     # bundled sample
 ```
 
 Two songs used while developing this:
 
 - `Flower Dance.mid` — 3,692 notes. The useful everyday case: long enough to exercise
   alignment and chord handling, short enough to generate in a fraction of a second.
-- `Rush E.mid` — 46,291 notes. The stress case, for timing and memory. Generating it takes
-  about 1.4 seconds; generating it twice, which the check step does, about 2.5.
+- `Rush E.mid` — 46,291 notes. The stress case, for timing and memory. Use the same configuration and computer when comparing runs.
 
 Without those files the test suite still runs in full: nothing in `test/` reads from this
 directory.

@@ -32,6 +32,35 @@ const countNotes = (result: ReturnType<typeof layout>): number =>
   );
 
 describe('forced instrument merge', () => {
+  it.each([
+    [14, 27],
+    [3, 7],
+  ])(
+    'identifies only the first chord forcing the entire song onto the staged bus at dMax=%i',
+    (dMax, limit) => {
+      const options = { forceMergeSameInstrument: true, config: { dMax } };
+      const source = multiTrackSong([
+        { ticks: [0, ...Array(limit).fill(20), ...Array(limit).fill(40)] },
+        { ticks: [20, 40, 40] },
+      ]);
+      const staged = layout(source, options);
+      const first = staged.placed.find((p) => p.tick === 20)!;
+      expect(staged.warnings.filter((w) => w.code === 'FORCED_STAGED_LAYOUT')).toEqual([
+        {
+          code: 'FORCED_STAGED_LAYOUT',
+          tick: 20,
+          n: limit + 1,
+          limit,
+          ticks: staged.startupDelayTicks,
+          x: first.x,
+          z: first.zBase,
+        },
+      ]);
+      const compact = layout(source, { ...options, excludeTracks: [1] });
+      expect(compact.warnings.some((w) => w.code === 'FORCED_STAGED_LAYOUT')).toBe(false);
+    },
+  );
+
   it('folds interleaved instruments and arbitrary gaps onto one spine, preserving exclusions', () => {
     const source = multiTrackSong([
       { ticks: [0] },
@@ -209,7 +238,7 @@ describe('forced instrument merge', () => {
       }
       const input = join(directory, 'dense.mid');
       writeFileSync(input, Buffer.from(midi.toArray()));
-      const { result, buffer } = generate(input, { forceMergeSameInstrument: true });
+      const { result, buffer } = generate(input, { forceMergeSameInstrument: true, autoWire: false });
       expect(result.success).toBe(true);
       expect(result.stats.outputTrackCount).toBe(1);
       expect(result.stats.noteBlockCount).toBe(90);

@@ -19,6 +19,7 @@ import {
   ALIGN_TOLERANCE_CELLS,
   GAME_TICKS_PER_REDSTONE_TICK,
   MAX_PAD_RUN,
+  WIRE_STRENGTH,
   MAX_LAYOUT_BLOCKS,
   MAX_REPEATER_DELAY,
   chordCapacity,
@@ -127,8 +128,8 @@ export interface BuildTrackOptions {
  * Build one track: the main line plus every chord branch.
  *
  * Time model: the gap between groups, in redstone ticks, is the sum of the delays
- * of the repeaters ahead of the group (dust contributes none). The final repeater
- * takes min(4, gap) and the remainder is spread over earlier repeaters in series.
+ * of the repeaters ahead of the group (dust contributes none). Each timing stage takes
+ * one to four ticks, using shorter waits where the reference advances quickly.
  * One final repeater drives either the inline note or the first stone of a
  * raised dust run. All the notes alongside that run sound together.
  */
@@ -243,6 +244,7 @@ export function buildTrack(opts: BuildTrackOptions): {
       notePos,
       blockPos: { x, y: opts.config.floorY, z },
       note: n.note,
+      instrument: n.instrument,
       block: n.block,
       path,
     };
@@ -283,43 +285,51 @@ export function buildTrack(opts: BuildTrackOptions): {
   for (const g of prepared) {
     const gap = g.rt + base - prevRt; // >= 1: equal rts are merged and base keeps the first >= 1
     const branchReach = lateralReach(g.notes.length, opts.config.redstoneLayout);
-    const {
-      delay: r,
-      rest,
-      restCells,
-      firstSlotCap,
-      lastSlotCap,
-      padCapacity,
-      lead,
-      noteOffset,
-    } = groupFootprint(gap, first && !ride, first && ride ? 1 : previousRun, branchReach);
 
-    arrive = prevRt;
-
-    // Spatial alignment: compare this group's natural note-column X against the
-    // shared reference line. Pad only when the deficit exceeds the tolerance, and
-    // **with dust only** (zero delay) - never by altering a repeater's delay, never
-    // by cross-track wiring, never by padding past the end. At synchronised points
-    // the tolerance is 0 so simultaneous notes share an X; if the available padding
-    // still falls short, the residual is reported as SPATIAL_DRIFT.
-    const noteXNatural = x + noteOffset;
     const atRt = g.rt + base;
-    const targetX = opts.plan ? opts.plan.targetX(atRt) : noteXNatural;
-    const deficit = Math.max(0, targetX - noteXNatural);
+    const head = first && !ride;
+    const spent = first && ride ? 1 : previousRun;
+    const minimum = groupFootprint(gap, head, spent, branchReach);
+    const targetX = opts.plan?.targetX(atRt) ?? x + minimum.noteOffset;
     const tolerance = opts.plan?.isSynchronized(atRt) === true ? 0 : ALIGN_TOLERANCE_CELLS;
+    const distance = Math.max(minimum.noteOffset, targetX - tolerance - x);
+    const available = (opts.blockBudget ?? MAX_LAYOUT_BLOCKS) - placements.length;
+    if (minimum.restCells * 2 > available)
+      throw coreError('LAYOUT_BLOCK_LIMIT', { limit: MAX_LAYOUT_BLOCKS });
+    const renewed = !(first && ride);
+    const footprint = (stages: number) => groupFootprint(gap, head, spent, branchReach, { stages, renewed });
+    // From two stages onward the head and tail budgets are fixed. Each
+    // additional timing stage can span one relay plus a fresh run of dust.
+    let required = minimum.restCells + 1;
+    const compact = footprint(required);
+    if (gap > 1 && distance > compact.noteOffset + compact.padCapacity) {
+      const pair = footprint(2);
+      required = Math.min(
+        gap,
+        Math.max(2, 2 + Math.ceil((distance - pair.noteOffset - pair.padCapacity) / (WIRE_STRENGTH + 1))),
+      );
+    }
+    const delays = timingStages(gap, prevRt, distance, head, branchReach, required, opts.plan);
+    const r = delays.at(-1)!;
+    const { restCells, firstSlotCap, lastSlotCap, padCapacity, lead, noteOffset } = footprint(delays.length);
+    arrive = prevRt;
+    const noteXNatural = x + noteOffset;
+    const deficit = Math.max(0, targetX - noteXNatural);
     const padNeeded = Math.max(0, deficit - tolerance);
-    const slots = restCells + 1; // slot 0 precedes the pre-group repeaters; one slot follows each of them
+    const slots = delays.length;
     const pad = Math.min(padNeeded, padCapacity);
     const columns = conveyorLength(g.notes.length, opts.config.redstoneLayout);
-    const available = (opts.blockBudget ?? MAX_LAYOUT_BLOCKS) - placements.length;
     const branchBlocks = branchReach ? 4 * g.notes.length - 2 : 0;
     const groupBlocks = 2 * (restCells + pad + lead + 1 + g.notes.length) + columns * 3 + branchBlocks;
     // Reject enormous gaps before allocating one padding slot per delay stage.
     if (groupBlocks > available) throw coreError('LAYOUT_BLOCK_LIMIT', { limit: MAX_LAYOUT_BLOCKS });
-    const padCaps = new Array<number>(slots).fill(MAX_PAD_RUN);
+    const padCaps = new Array<number>(slots).fill(WIRE_STRENGTH);
     if (restCells > 0) padCaps[slots - 1] = lastSlotCap;
     padCaps[0] = firstSlotCap;
-    const padSlots = distributePad(pad, padCaps);
+    const padSlots =
+      opts.plan && pad
+        ? followFront(pad, padCaps, delays, prevRt, x + lead, opts.plan)
+        : distributePad(pad, padCaps);
     if (previousRun > 0 && groupBlocks + padSlots[0]! > available) {
       throw coreError('LAYOUT_BLOCK_LIMIT', { limit: MAX_LAYOUT_BLOCKS });
     }
@@ -349,18 +359,10 @@ export function buildTrack(opts: BuildTrackOptions): {
     };
     putPad(0);
 
-    // Pre-group repeaters, chained end to end so their delays sum to rest
-    let remaining = rest;
-    let slot = 1;
-    while (remaining > 0) {
-      const d = Math.min(MAX_REPEATER_DELAY, remaining);
-      putRelay(x, opts.zBase, d);
-      x += 1;
-      remaining -= d;
+    for (let slot = 1; slot < slots; slot++) {
+      putRelay(x++, opts.zBase, delays[slot - 1]!);
       putPad(slot);
-      slot += 1;
     }
-
     const rootX = x;
     const placedNotes: PlacedNote[] = [];
     x = placeChord(g.notes.length, rootX, opts.config.circuitY, opts.zBase, r, opts.config.redstoneLayout, {
@@ -424,4 +426,51 @@ export function distributePad(pad: number, caps: readonly number[]): number[] {
     if (!placed) break;
   }
   return out;
+}
+
+// Repartition only the musical wait. Every stage consumes existing time,
+// including the final chord driver. Dust slots never introduce a delay.
+function timingStages(
+  gap: number,
+  start: number,
+  distance: number,
+  head: boolean,
+  reach: number,
+  required: number,
+  plan?: XPlan,
+) {
+  const stages: number[] = [];
+  const limit = distance - (reach ? 1 : 0) - (head ? 1 : 0);
+  let elapsed = 0;
+  while (elapsed < gap) {
+    const left = gap - elapsed;
+    let d = left > MAX_REPEATER_DELAY ? Math.min(MAX_REPEATER_DELAY, left - MAX_REPEATER_DELAY) : left;
+    if (plan && stages.length + Math.ceil(left / MAX_REPEATER_DELAY) < limit) {
+      const here = elapsed + start;
+      while (
+        d > 1 &&
+        plan.targetX(here + d) - plan.targetX(here) > MAX_PAD_RUN &&
+        stages.length + 1 + Math.ceil((left - d + 1) / MAX_REPEATER_DELAY) <= limit
+      )
+        d--;
+    }
+    d = Math.min(d, left - Math.max(0, required - stages.length - 1));
+    stages.push(d);
+    elapsed += d;
+  }
+  return stages;
+}
+
+// Clamp cumulative dust to what the remaining slots can still carry.
+function followFront(pad: number, caps: number[], delays: number[], rt: number, x: number, plan: XPlan) {
+  let capacity = caps.reduce((sum, n) => sum + n, 0);
+  return caps.map((cap, i) => {
+    capacity -= cap;
+    const desired = plan.targetX(rt + Math.floor(delays[i]! / 2)) - x;
+    const n = Math.max(pad - capacity, Math.min(cap, pad, Math.max(0, desired)));
+    x += n + 1;
+    rt += delays[i]!;
+    pad -= n;
+    return n;
+  });
 }

@@ -180,7 +180,7 @@ function expectedSides(at: Map<string, BlockPlacement>, placement: BlockPlacemen
   return sides;
 }
 
-const OPTIONS: GenerateOptions = { dMax: 8, laneSharing: false, laneRide: true };
+const OPTIONS: GenerateOptions = { autoWire: false, dMax: 8, laneSharing: false, laneRide: true };
 
 describe('the .litematic on disk is the circuit these tests simulate', () => {
   let directory = '';
@@ -203,6 +203,84 @@ describe('the .litematic on disk is the circuit these tests simulate', () => {
   afterAll(() => {
     rmSync(directory, { recursive: true, force: true });
   });
+
+  it('starts every independent lane once from the exported button without double-feeding borrowers', () => {
+    const auto = { ...OPTIONS, autoWire: true };
+    const { result: checked, buffer } = generate(songPath, auto);
+    const wiring = checked.startWiring!;
+    expect(wiring.outputs).toEqual(result.startInputs);
+    expect(checked.startInputs).toEqual([wiring.button]);
+    expect(checked.laneRide!.count).toBeGreaterThan(0);
+    expect(checked.preview.blocks).toContain('minecraft:gold_block');
+    expect(checked.preview.blocks).toContain('minecraft:stone_button');
+    const measurement = measureLayout(songPath, auto);
+    expect(measurement.size).toEqual(checked.preview.size);
+    expect(measurement.totalTicks).toEqual(checked.stats.tickCount);
+    expect(checked.stats.startupDelayTicks).toBe(result.stats.startupDelayTicks + wiring.delayTicks);
+    expect(checked.placed.map((p) => p.actual)).toEqual(
+      result.placed.map((p) => p.actual + wiring.delayTicks),
+    );
+    const circuit = readBack(buffer!);
+    expect(circuit.size).toBe(measurement.blockCount);
+    const buttons = [...circuit.values()].filter((p) => p.block === 'minecraft:stone_button');
+    expect(buttons.map((p) => p.pos)).toEqual([wiring.button]);
+    const wall = checked.regions.find((r) => r.trackIndex === -2)!;
+    const start = checked.regions.find((r) => r.trackIndex === -3)!;
+    expect(wall.position.x + wall.size.x).toBeLessThan(start.position.x);
+    expect(start.position.x + start.size.x).toBe(0);
+    const sim = RedstoneSim.fromPlacements([...circuit.values()]);
+    sim.set(wiring.button, { kind: 'source', power: 15 });
+    sim.settle();
+    sim.run(20);
+    sim.set(wiring.button, { kind: 'air' });
+    sim.settle();
+    sim.run(checked.stats.tickCount + 10);
+    const actual = sim.noteTriggers
+      .map(({ tick, instrument, note }) =>
+        JSON.stringify([tick, instrument, Number((2 ** ((note - 12) / 12)).toFixed(8))]),
+      )
+      .sort();
+    expect(actual).toEqual(checked.audition!.notes.map((n) => JSON.stringify(n)).sort());
+    const expected = result
+      .audition!.notes.map(([t, i, r]) => JSON.stringify([t + wiring.delayTicks, i, r]))
+      .sort();
+    expect(actual).toEqual(expected);
+  });
+
+  it.each([
+    ['conveyor', 370, 3, 3],
+    ['lateral', 490, 2, 4],
+  ] as const)(
+    'plays the bundled demo from its documented single input using %s',
+    (redstoneLayout, count, y, z) => {
+      const { result, buffer } = generate('test/fixtures/redstone-overture.mid', {
+        redstoneLayout,
+        instrumentMode: 'extended',
+        autoWire: false,
+        forceMergeSameInstrument: true,
+        annotateLanes: false,
+      });
+      expect(result.song.name).toBe('红石序曲');
+      expect(result.tracks.map((t) => t.name)).toEqual(['主旋律', '和声', '低音']);
+      expect(result.preview.size).toEqual({ x: 100, y, z });
+      expect(result.startInputs).toEqual([{ x: -1, y: 1, z: 1 }]);
+      const blocks = readBack(buffer!);
+      expect(blocks.size).toBe(count);
+      const sim = RedstoneSim.fromPlacements([...blocks.values()]);
+      sim.set(result.startInputs![0]!, { kind: 'source', power: 15 });
+      sim.settle();
+      sim.run(20);
+      sim.set(result.startInputs![0]!, { kind: 'air' });
+      sim.settle();
+      sim.run(230);
+      expect(sim.noteTriggers).toHaveLength(95);
+      expect(sim.noteTriggers.at(-1)?.tick).toBe(230);
+      const sounded = sim.noteTriggers.map(({ tick, instrument, note }) =>
+        JSON.stringify([tick, instrument, Number((2 ** ((note - 12) / 12)).toFixed(8))]),
+      );
+      expect(result.audition?.notes.map((event) => JSON.stringify(event)).sort()).toEqual(sounded.sort());
+    },
+  );
 
   it.each([
     ['conveyor', false, 4, 5, 3],
@@ -249,6 +327,14 @@ describe('the .litematic on disk is the circuit these tests simulate', () => {
       sim.run(20);
       const ticks = counts.flatMap((count, i) => Array<number>(count).fill((i + 1) * 4));
       expect(sim.noteTriggers.map((n) => n.tick)).toEqual([...ticks, ...ticks.map((tick) => tick + 40)]);
+      const audibleNotes = sim.noteTriggers.slice(0, ticks.length).map(({ tick, pos }) => {
+        const block = blocks.find(
+          (entry) => cell(entry.pos.x, entry.pos.y, entry.pos.z) === cell(pos.x, pos.y, pos.z),
+        );
+        const rate = Number((2 ** ((Number(block!.props!.note) - 12) / 12)).toFixed(8));
+        return JSON.stringify([tick, block!.props!.instrument, rate]);
+      });
+      expect(result.audition?.notes.map((note) => JSON.stringify(note)).sort()).toEqual(audibleNotes.sort());
     },
   );
 

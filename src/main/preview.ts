@@ -79,8 +79,8 @@ export function buildPreview(slices: ReturnType<typeof sliceRegions>, topDown = 
           : b.block === 'minecraft:note_block'
             ? noteCells
             : baseCells;
-      // Command mode is vertically packed; show its topmost block at each X/Z.
-      if (layer === baseCells && topDown) {
+      // The start region stacks its gold button mount on a stone foundation.
+      if (layer === baseCells && (topDown || s.trackIndex === -3)) {
         const y = s.position.y + b.pos.y;
         if (y >= (baseHeights[idx] ?? -Infinity)) {
           layer[idx] = b.block;

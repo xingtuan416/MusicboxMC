@@ -15,7 +15,7 @@ jobs:
     name: format / lint / typecheck / test / build
     runs-on: ubuntu-latest
     env:
-      # CI only runs tsc, vitest and the Java format check. The Electron runtime is not
+      # CI checks the source, web bundle and generated artifacts. The Electron runtime is not
       # needed on Linux; the Windows job below downloads and packages it.
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
@@ -32,6 +32,8 @@ jobs:
         run: npm ci
       - name: Verify
         run: npm run check
+      - name: Build standalone web page
+        run: npm run build:web
       - name: Verify bundled piano sound replacements
         run: npm run resourcepack:check
       - name: Verify the litematic writer with the independent Java reader

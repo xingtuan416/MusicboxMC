@@ -1,70 +1,73 @@
 import { NbtTag, TagType } from './tag';
 import { coreError } from '../errors';
-import { encodeModifiedUtf8, MAX_MODIFIED_UTF8_BYTES } from './modifiedUtf8';
+import { modifiedUtf8Bytes, MAX_MODIFIED_UTF8_BYTES } from './modifiedUtf8';
 
 /** Big-endian NBT serializer (the NBT spec requires all primitives to be big-endian). */
 class NbtWriter {
-  private buf: Buffer;
+  private buf: Uint8Array<ArrayBuffer>;
+  private view: DataView;
   private pos = 0;
 
   constructor(initial = 1024) {
-    this.buf = Buffer.alloc(initial);
+    this.buf = new Uint8Array(initial);
+    this.view = new DataView(this.buf.buffer);
   }
 
   private ensure(extra: number): void {
     if (this.pos + extra <= this.buf.length) return;
     let size = this.buf.length * 2;
     while (size < this.pos + extra) size *= 2;
-    const next = Buffer.alloc(size);
-    this.buf.copy(next, 0, 0, this.pos);
+    const next = new Uint8Array(size);
+    next.set(this.buf.subarray(0, this.pos));
+    this.view = new DataView(next.buffer);
     this.buf = next;
   }
 
   u8(v: number): void {
     this.ensure(1);
-    this.buf.writeUInt8(v & 0xff, this.pos);
+    this.view.setUint8(this.pos, v);
     this.pos += 1;
   }
 
   i8(v: number): void {
     this.ensure(1);
-    this.buf.writeInt8(v, this.pos);
+    this.view.setInt8(this.pos, v);
     this.pos += 1;
   }
 
   i16(v: number): void {
     this.ensure(2);
-    this.buf.writeInt16BE(v, this.pos);
+    this.view.setInt16(this.pos, v);
     this.pos += 2;
   }
 
   u16(v: number): void {
     this.ensure(2);
-    this.buf.writeUInt16BE(v, this.pos);
+    this.view.setUint16(this.pos, v);
     this.pos += 2;
   }
 
   i32(v: number): void {
     this.ensure(4);
-    this.buf.writeInt32BE(v, this.pos);
+    this.view.setInt32(this.pos, v);
     this.pos += 4;
   }
 
   i64(v: bigint): void {
     this.ensure(8);
-    this.buf.writeBigInt64BE(BigInt.asIntN(64, v), this.pos);
+    this.view.setBigInt64(this.pos, v);
     this.pos += 8;
   }
 
   f32(v: number): void {
     this.ensure(4);
-    this.buf.writeFloatBE(v, this.pos);
+    this.view.setFloat32(this.pos, v);
     this.pos += 4;
   }
 
   f64(v: number): void {
     this.ensure(8);
-    this.buf.writeDoubleBE(v, this.pos);
+    this.view.setFloat64(this.pos, v);
     this.pos += 8;
   }
 
@@ -77,19 +80,19 @@ class NbtWriter {
     if (s.length > MAX_MODIFIED_UTF8_BYTES) {
       throw coreError('NBT_STRING_TOO_LONG', { bytes: s.length });
     }
-    const bytes = encodeModifiedUtf8(s);
+    const bytes = modifiedUtf8Bytes(s);
     if (bytes.length > MAX_MODIFIED_UTF8_BYTES) {
       throw coreError('NBT_STRING_TOO_LONG', { bytes: bytes.length });
     }
     this.u16(bytes.length);
     this.ensure(bytes.length);
-    bytes.copy(this.buf, this.pos);
+    this.buf.set(bytes, this.pos);
     this.pos += bytes.length;
   }
 
   raw(bytes: Buffer | Uint8Array): void {
     this.ensure(bytes.length);
-    Buffer.from(bytes).copy(this.buf, this.pos);
+    this.buf.set(bytes, this.pos);
     this.pos += bytes.length;
   }
 
@@ -151,7 +154,7 @@ class NbtWriter {
   }
 
   /** Write a named tag, returning the bytes. */
-  write(name: string, tag: NbtTag): Buffer {
+  write(name: string, tag: NbtTag): Uint8Array<ArrayBuffer> {
     this.u8(tag.type);
     this.str(name);
     this.payload(tag);
@@ -160,6 +163,9 @@ class NbtWriter {
 }
 
 export function writeNbt(name: string, tag: NbtTag): Buffer {
-  const bytes = new NbtWriter().write(name, tag);
-  return Buffer.from(bytes);
+  return Buffer.from(writeNbtBytes(name, tag));
+}
+
+export function writeNbtBytes(name: string, tag: NbtTag): Uint8Array<ArrayBuffer> {
+  return new NbtWriter().write(name, tag);
 }

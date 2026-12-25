@@ -1180,6 +1180,64 @@ body {
   display: block;
 }
 
+.transpose-content {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.transpose-heading,
+.transpose-footer,
+.transpose-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.transpose-heading > label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.transpose-heading > input {
+  width: 66px;
+}
+
+#transposeStatus {
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.transpose-presets {
+  gap: 6px;
+}
+
+.transpose-preset {
+  flex: 1 1 66px;
+  min-height: 54px;
+  padding: 6px 8px;
+  text-align: center;
+}
+
+.transpose-preset .opt-title {
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.transpose-footer {
+  justify-content: space-between;
+}
+
+.transpose-footer > p {
+  color: var(--ink-secondary);
+  font-size: 12px;
+  margin: 0;
+}
+
+.transpose-footer > button {
+  font-size: 12px;
+  padding: 6px 12px;
+}
+
 .layout-options {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -1681,6 +1739,54 @@ body {
 }
 .preview-chips .pill-tag {
   height: 26px;
+  font-size: 12px;
+}
+
+.audition-player {
+  display: grid;
+  gap: 9px;
+  padding: 14px 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 48%);
+}
+.audition-player[hidden],
+.audition-player [hidden] {
+  display: none;
+}
+.audition-header,
+.audition-controls,
+.audition-seek {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.audition-header {
+  justify-content: space-between;
+}
+.audition-header h3,
+.audition-player .hint {
+  margin: 0;
+}
+.audition-header h3 {
+  font-size: 15px;
+}
+.audition-controls .btn-glass {
+  min-height: 34px;
+  padding: 6px 12px;
+}
+.audition-seek {
+  flex: 1 1 200px;
+}
+.audition-seek input {
+  flex: 1;
+  min-width: 85px;
+  width: 100%;
+  accent-color: var(--accent);
+}
+.audition-seek output {
+  white-space: nowrap;
   font-size: 12px;
 }
 

@@ -7,6 +7,21 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
+### Added
+
+- Start independent redstone lines from one stone button with matched delays. Disable automatic wiring to keep manual inputs.
+- Generate, audition and download Java Edition schematics directly in a browser. The standalone page includes a sample, piano sounds, the resource pack and the matching web build sources.
+- Try the bundled 95-note MIDI and jump from import to the desktop check page. Transpose melodic tracks by up to 48 semitones while preserving drum keys.
+- Listen to the checked projection before export. Both backends use the same mapped notes and timing as the output, with seek, pause, and a bundled piano sound option.
+
+### Fixed
+
+- Keep signals closer together during long rests and dense chord changes without changing the musical timing.
+- Count notes adjusted by octave fitting policies and notes dropped due to range consistently in both backends.
+- Identify the first oversized chord that switches the forced layout to a two-row bus. Hide implicit piano labels on tracks without a program change.
+
 ## [0.4.8] - 2026-12-07
 
 ### Added
@@ -511,7 +526,8 @@ First release. Windows x64, Electron 33.
 - Pure TypeScript NBT codec and Litematica bit packing; output is a Java 1.20.4
   `.litematic` that Litematica loads directly.
 
-[Unreleased]: https://github.com/xingtuan416/MusicboxMC/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/xingtuan416/MusicboxMC/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.0
 [0.4.8]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.8
 [0.4.7]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.7
 [0.4.6]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.6

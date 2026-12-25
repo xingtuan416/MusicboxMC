@@ -71,7 +71,7 @@ The Z distance displayed by MusicboxMC describes the lateral component.
 
 ## Timing
 
-For a group arriving at redstone tick `rt`, with `prevRt` the previous group:
+For the shortest timing chain of a group arriving at redstone tick `rt`, with `prevRt` the previous group:
 
 ```
 gap        = rt + base - prevRt
@@ -79,6 +79,8 @@ r          = min(4, gap)            last-stage repeater delay
 rest       = gap - r                carried by repeaters ahead of the group
 restCells  = ceil(rest / 4)
 ```
+
+Fast passages can partition the same gap into shorter 1–4 tick waits. Their sum always includes the final driver and remains exactly `gap`. During rests, each dust slot follows the reference X at the midpoint of its wait, constrained by the remaining slots.
 
 `base` is a song-wide lead-in of 0 or 1 redstone tick. A repeater cannot have
 delay 0, so a group landing on redstone tick 0 cannot fire earlier than one
@@ -106,7 +108,7 @@ cross-connect.
   their first notes share X when the padding budget permits.
 - Elsewhere the tolerance is `ALIGN_TOLERANCE_CELLS` (12 cells), so a track is
   only padded when it has fallen meaningfully behind.
-- A single padding run is capped at `MAX_PAD_RUN` (13 cells) between repeaters.
+- Full-strength runs allow 15 dust cells including the preceding conveyor or lead. Pickup and lateral endpoint slots keep the conservative 13-cell cap and their shared budget.
 - If the deficit cannot be closed, the residual is reported as `SPATIAL_DRIFT`.
   The timing is never changed to make the geometry work.
 
@@ -208,11 +210,6 @@ output: with every chunk loaded, all 346 note blocks of
 simultaneous-tick chords stay simultaneous. `test/laneRide.test.ts` repeats the
 check for a layout whose lanes borrow power from their neighbour, because that is
 the one part of the wiring the arithmetic never described.
-
-The one thing it made obvious is not a timing bug at all: a 2678-block song is 168
-chunks wide, so a player standing at the start hears 4% of its notes and 94% after
-walking east at 0.4 blocks per game tick. That is chunk loading, and it is what
-"the song breaks in the middle" looks like from inside the game.
 
 ## What this model does not cover
 

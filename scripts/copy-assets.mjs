@@ -1,6 +1,17 @@
-import { cpSync, mkdirSync, existsSync, lstatSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inspectPack, readZipEntries } from './check-piano-pack.mjs';
 
 /**
  * tsc only compiles .ts, so the renderer's .html/.css/.js, the icon and the bundled
@@ -20,8 +31,17 @@ function filesUnder(directory) {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
-const expected = new Set(['src/renderer/icon.png']);
+const demo = 'redstone-overture.mid';
+const expected = new Set(['src/renderer/icon.png', `src/assets/${demo}`]);
 const add = (file) => expected.add(file.replaceAll('\\', '/'));
+const pianoPack = readZipEntries(readFileSync(join(root, 'assets/musicboxmc-piano-pack-1.20.4.zip')));
+const pack = inspectPack(pianoPack);
+if (!pack.complete) throw new Error('[copy-assets] invalid bundled piano pack');
+const auditionSamples = Object.entries(pack.mappings).map(([event, { actual }]) => [
+  `src/renderer/audition-piano/${event.split('.').at(-1)}.ogg`,
+  pianoPack.get(`assets/minecraft/sounds/${actual}.ogg`),
+]);
+for (const [file] of auditionSamples) expected.add(file);
 for (const file of filesUnder(join(root, 'src', 'renderer'))) add(relative(root, file));
 for (const file of filesUnder(join(root, 'assets'))) add(join('src', relative(root, file)));
 for (const directory of ['src', 'scripts']) {
@@ -58,6 +78,7 @@ copyIntoDist(join(root, 'src', 'renderer'), join(root, 'dist', 'src', 'renderer'
 
 // Bundle the icon and resource pack for the main process.
 copyIntoDist(join(root, 'assets'), join(root, 'dist', 'src', 'assets'), 'assets');
+copyIntoDist(join(root, 'test', 'fixtures', demo), join(dist, 'src', 'assets', demo), 'demo MIDI');
 
 // The renderer's app:// root is isolated, so it needs its own copy of the icon.
 copyIntoDist(
@@ -65,3 +86,9 @@ copyIntoDist(
   join(root, 'dist', 'src', 'renderer', 'icon.png'),
   'renderer icon',
 );
+
+for (const [file, sample] of auditionSamples) {
+  const target = join(dist, file);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, sample);
+}

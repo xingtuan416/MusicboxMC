@@ -164,9 +164,7 @@
             <div class="step-head">
               <span class="step-index tnum">STEP 02 / 08</span>
               <h2 class="step-h1">导入 MIDI</h2>
-              <p class="step-sub">
-                MIDI 记录的是「何时、用什么乐器、按下哪个音符」的数字乐谱，天然契合红石电路时序。
-              </p>
+              <p class="step-sub">选择一份 MIDI 乐谱，或用内置样曲体验选轨、试听和生成投影。</p>
             </div>
 
             <input id="realFileInput" type="file" accept=".mid,.midi" style="display: none" />
@@ -194,9 +192,9 @@
                 <polyline points="17 8 12 3 7 8" />
                 <line x1="12" y1="3" x2="12" y2="15" />
               </svg>
-              <div class="drop-title">选择导入 MIDI 文件</div>
+              <div class="drop-title">点击选择或拖入 .mid / .midi 文件</div>
               <div class="drop-hint">
-                <span>请勿导入由音频转换来的 .mid 文件</span>
+                <span>建议使用原始乐谱，音频转出的 MIDI 可能有错音</span>
                 <button
                   type="button"
                   class="help-dot"
@@ -207,14 +205,8 @@
                   ?
                 </button>
                 <div class="help-pop" id="helpMidi" hidden>
-                  <p>
-                    MIDI 是乐谱：它记录“第几拍按下哪个音、多大力”，不是声音本身。所以同一个 MIDI
-                    可以换成任何乐器来演奏，投影也能精确还原时间。
-                  </p>
-                  <p>
-                    音频（mp3、wav、flac 等）是声音本身，没有音符信息。有些工具能把音频“转成
-                    MIDI”，但那是猜出来的，节拍、音高和时值都会漂；本软件按乐谱逐音摆放红石，猜错的部分会原样变成错音。
-                  </p>
+                  <p>MIDI 记录每个音的音高、时间和力度。生成时，软件会把音符对齐到游戏能播放的时间点。</p>
+                  <p>MP3、WAV 等音频需要先转成 MIDI。转换工具可能识别错节拍和音高，建议先在检查页试听。</p>
                   <p>标准 MIDI 有两种排法（Format 0 单轨、Format 1 多轨），两种都能导入。</p>
                 </div>
               </div>
@@ -288,9 +280,9 @@
 
             <div class="action-bar">
               <button type="button" class="btn-glass" data-goto="1">返回</button>
-              <button type="button" id="btnStep2Next" class="btn-obsidian" data-goto="3">
-                下一步：选择音轨
-              </button>
+              <button type="button" id="btnTryDemo" class="btn-glass" hidden>试用内置样曲《红石序曲》</button>
+              <button type="button" id="btnStep2Next" class="btn-glass" data-goto="3">选择音轨与配置</button>
+              <button type="button" id="btnQuickCheck" class="btn-obsidian" hidden>直接检查与试听</button>
             </div>
           </div>
         </section>
@@ -331,10 +323,10 @@
                 id="leadTrackList"
                 class="lead-list"
                 role="listbox"
-                aria-label="主音轨（最响的排在最前）"
+                aria-label="主音轨（按平均 MIDI 力度从高到低排列）"
               ></div>
               <p class="smart-foot" id="leadFoot">
-                选整首曲子里最响、最突出的那条轨——比如钢琴曲里的钢琴，而不是伴奏。玩家会站在主音轨上，其余轨道按远近排在两侧；离得越远听起来越轻，所以主音轨决定了全曲的“中心”在哪。
+                选一条你最想听清的旋律。红石音符盒的音量固定，沿主音轨跟听时，离你近的音符更清楚。
               </p>
             </div>
 
@@ -445,6 +437,127 @@
                       step="1"
                       value="14"
                     />
+                  </div>
+                </div>
+              </div>
+
+              <div class="fold-card" id="fold-transpose">
+                <button type="button" class="fold-trigger" data-fold="fold-transpose" aria-expanded="false">
+                  <div>
+                    <div class="fold-title">整曲移调</div>
+                    <div class="fold-val" id="sumTranspose">原调</div>
+                  </div>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+                <div class="fold-content transpose-content">
+                  <div class="transpose-heading">
+                    <label for="transposeInput">移调半音数</label>
+                    <input
+                      type="number"
+                      class="input-clean input-tiny"
+                      id="transposeInput"
+                      step="1"
+                      value="0"
+                      aria-describedby="transposeHint"
+                    />
+                    <span id="transposeStatus" role="status"></span>
+                  </div>
+                  <div class="transpose-presets" role="group" aria-label="移调快捷档位">
+                    <button
+                      type="button"
+                      class="opt-box transpose-preset"
+                      data-transpose="-24"
+                      aria-pressed="false"
+                    >
+                      <span class="opt-title">降两八度</span>
+                      <span class="opt-desc" data-transpose-count></span>
+                    </button>
+                    <button
+                      type="button"
+                      class="opt-box transpose-preset"
+                      data-transpose="-12"
+                      aria-pressed="false"
+                    >
+                      <span class="opt-title">降一八度</span>
+                      <span class="opt-desc" data-transpose-count></span>
+                    </button>
+                    <button
+                      type="button"
+                      class="opt-box transpose-preset"
+                      data-transpose="-2"
+                      aria-pressed="false"
+                    >
+                      <span class="opt-title">−2</span>
+                      <span class="opt-desc" data-transpose-count></span>
+                    </button>
+                    <button
+                      type="button"
+                      class="opt-box transpose-preset"
+                      data-transpose="-1"
+                      aria-pressed="false"
+                    >
+                      <span class="opt-title">−1</span>
+                      <span class="opt-desc" data-transpose-count></span>
+                    </button>
+                    <button
+                      type="button"
+                      class="opt-box transpose-preset"
+                      data-transpose="0"
+                      aria-pressed="true"
+                    >
+                      <span class="opt-title">原调</span>
+                      <span class="opt-desc" data-transpose-count></span>
+                    </button>
+                    <button
+                      type="button"
+                      class="opt-box transpose-preset"
+                      data-transpose="1"
+                      aria-pressed="false"
+                    >
+                      <span class="opt-title">+1</span>
+                      <span class="opt-desc" data-transpose-count></span>
+                    </button>
+                    <button
+                      type="button"
+                      class="opt-box transpose-preset"
+                      data-transpose="2"
+                      aria-pressed="false"
+                    >
+                      <span class="opt-title">+2</span>
+                      <span class="opt-desc" data-transpose-count></span>
+                    </button>
+                    <button
+                      type="button"
+                      class="opt-box transpose-preset"
+                      data-transpose="12"
+                      aria-pressed="false"
+                    >
+                      <span class="opt-title">升一八度</span>
+                      <span class="opt-desc" data-transpose-count></span>
+                    </button>
+                    <button
+                      type="button"
+                      class="opt-box transpose-preset"
+                      data-transpose="24"
+                      aria-pressed="false"
+                    >
+                      <span class="opt-title">升两八度</span>
+                      <span class="opt-desc" data-transpose-count></span>
+                    </button>
+                  </div>
+                  <div class="transpose-footer">
+                    <p id="transposeHint">上下各四个八度。按当前乐器和自动八度适配计算，保留原来的鼓件。</p>
+                    <button type="button" class="btn-glass" id="btnTransposeBest" hidden></button>
                   </div>
                 </div>
               </div>
@@ -657,7 +770,7 @@
                     data-cfg-label="强制合并成全曲一条主线"
                   >
                     <span class="opt-title">强制合并</span>
-                    <span class="opt-desc">全曲一条线，统一启动等待做补偿</span>
+                    <span class="opt-desc">全曲一条线。和弦超出紧凑布局容量时，全曲改用两行总线。</span>
                   </button>
                   <div
                     style="
@@ -794,6 +907,26 @@
                   </svg>
                 </button>
                 <div class="fold-content layout-options">
+                  <div class="switch-card" id="autoWireCard">
+                    <div class="switch-copy">
+                      <div class="switch-title">自动接线</div>
+                      <div class="switch-desc">
+                        在起点放置一个石质按钮，同步启动全部轨道。关闭后保留独立供电点，方便自行接线。
+                      </div>
+                    </div>
+                    <div class="switch-side">
+                      <button
+                        type="button"
+                        class="switch-track"
+                        id="btnAutoWire"
+                        role="switch"
+                        aria-checked="true"
+                        aria-label="自动接线"
+                      >
+                        <span class="switch-knob"></span>
+                      </button>
+                    </div>
+                  </div>
                   <p class="layout-demo-caption">同一段曲子对比 · 从送电端起，依次是 3、2、4、6 音和弦</p>
                   <button
                     type="button"
@@ -930,6 +1063,33 @@
               <h2 class="step-h1">检查结果</h2>
               <p id="checkSummary" class="step-sub">生成时发现的问题会列在这里。</p>
             </div>
+
+            <section class="audition-player" id="auditionPlayer" aria-labelledby="auditionTitle" hidden>
+              <div class="audition-header">
+                <h3 id="auditionTitle">试听投影</h3>
+                <label class="preview-check" id="auditionPackOption">
+                  <input type="checkbox" id="auditionPack" />
+                  钢琴资源包音色
+                </label>
+              </div>
+              <div class="audition-controls">
+                <button type="button" id="btnAudition" class="btn-glass">播放</button>
+                <label class="audition-seek">
+                  <input
+                    id="auditionSeek"
+                    type="range"
+                    min="0"
+                    max="0"
+                    step="0.05"
+                    value="0"
+                    aria-label="试听进度"
+                  />
+                  <output class="tnum" id="auditionTime" for="auditionSeek">0:00 / 0:00</output>
+                </label>
+                <button type="button" class="btn-glass" id="btnAuditionTranspose">调整移调</button>
+              </div>
+              <p class="hint" id="auditionHint" role="status"></p>
+            </section>
 
             <div id="smartResult" class="smart-card" style="display: none">
               <div class="smart-title">智能选择结果</div>
@@ -1110,7 +1270,7 @@
                   style="font-size: 13.5px; color: var(--ink-primary); font-weight: 600; margin-top: 4px"
                 ></span>
                 <details id="doneInputs" hidden>
-                  <summary>查看供电点的相对坐标</summary>
+                  <summary id="doneInputTitle">查看供电点的相对坐标</summary>
                   <p id="doneInputList" style="overflow-wrap: anywhere"></p>
                 </details>
                 <span id="doneTpsHint" class="stat-k" hidden></span>

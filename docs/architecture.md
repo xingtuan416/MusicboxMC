@@ -21,7 +21,7 @@ src/
 └── renderer/     the GUI: plain DOM + Canvas, no framework
 ```
 
-The renderer is plain ES modules with no build step: `app.js` is the entry point
+The desktop renderer is plain ES modules with no build step: `app.js` is the entry point
 and imports the rest. Electron serves it over a custom `app://` scheme rather than
 `file://`, because Chromium refuses to load module scripts from a `file://` page —
 the origin is opaque. Registering the scheme as standard and secure fixes that, and
@@ -52,21 +52,16 @@ LayoutResult
   │                            track's box would swallow another track's blocks
   ▼
 RegionData[]                    { position, size, blocks[], tileEntities[] }
-  │  core/litematic/build.ts  palette, bit packing, NBT tree
+  │  core/litematic/serialize.ts  palette, bit packing, NBT tree
   ▼
 .litematic (gzip)
 ```
 
-`src/main/service.ts` is the only orchestrator. It exposes three entry points:
+`src/main/service.ts` exposes the desktop API. `analyze.ts` reads the file and calls the shared metadata code in `summary.ts`. `generate.ts` handles Node file I/O, measurement, recommendation and compression. The desktop worker can reuse a checked layout when the file revision and options match. A native save dialog authorizes the exact destination.
 
-| function                             | purpose                                                   |
-| ------------------------------------ | --------------------------------------------------------- |
-| `analyzeFile(path)`                  | parse only; used to show song metadata right after import |
-| `generate(path, options)`            | full pipeline, returns the result **and** the bytes       |
-| `generateToFile(path, out, options)` | the above, then write to disk                             |
+Both frontends call `prepareSong` in `src/main/pipeline.ts`. It returns diagnostics, audition events and a deferred encoder producing raw NBT bytes. `src/core/litematic/serialize.ts` shares the palette, indexing, bit packing and Modified UTF-8 writer. Node uses zlib. The web worker uses CompressionStream.
 
-Failures are returned as `success: false` plus a human-readable `error`, not
-thrown, so the GUI can display them without a try/catch around every call.
+`web/app.js` controls the standalone browser UI. `web/worker.ts` receives one File and one option snapshot per calculation. Changing either terminates the old worker, stops playback and revokes the download URL. The worker returns a compressed Blob and lightweight summaries. Vite bundles the two browser entry points into `out/web/index.html` with local samples and notices. See [web deployment](web.md).
 
 ## Module responsibilities
 
@@ -79,7 +74,8 @@ thrown, so the GUI can display them without a try/catch around every call.
 | `core/command`   | the command-block player, its schedule and its geometry                     | redstone topology              |
 | `core/nbt`       | the tag model and binary encoding                                           | what the tags mean             |
 | `core/litematic` | region packing, bit arrays, the `.litematic` schema                         | circuit design                 |
-| `main`           | dialogs, IPC, orchestration, writing files                                  | any generation logic           |
+| `main`           | desktop dialogs, IPC, file access and shared generation planning            | DOM interaction                |
+| `web`            | local file selection, worker lifecycle, audition and browser downloads      | remote file processing         |
 | `renderer`       | presentation and parameter collection                                       | any generation logic           |
 
 ## Where to change what

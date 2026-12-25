@@ -58,10 +58,10 @@ export function gameTickToRedstone(tick: number): number {
 export const ALIGN_TOLERANCE_CELLS = 12;
 
 /**
- * Longest single padding run, in cells, made of redstone dust only.
+ * Conservative dust budget for pickups and branches. Fully driven runs can use 15 cells.
  *
  * Signal strength is 15 and powering a repeater or note block at the far end needs
- * at least 1, so 13 leaves one cell of margin. Padding uses **dust only** because
+ * at least 1. Padding uses **dust only** because
  * dust adds no delay, which is what lets padding change geometry without changing
  * when anything fires.
  */
@@ -72,7 +72,7 @@ export const MAX_PAD_RUN = 13;
  *
  * It is the upper envelope of positions reachable from each track's actual padded X.
  * Each track only ever pads forward - it never has to move back or be compressed, so
- * no repeater delay is altered and no cross-track wiring is needed.
+ * no group delay is altered and no cross-track wiring is needed.
  */
 export interface XPlan {
   /** Reference X (note column position) at a song time, including the song-wide lead-in. */
@@ -142,27 +142,30 @@ export function placeChord(
 }
 
 /** A pad slot can share a strength budget with the previous stone run or the next lateral branch. */
-export function groupFootprint(gap: number, needsStartingWire: boolean, previousRun = 0, branchReach = 0) {
-  const delay = Math.min(MAX_REPEATER_DELAY, gap);
-  const rest = gap - delay;
-  const restCells = Math.ceil(rest / MAX_REPEATER_DELAY);
-  const lead = needsStartingWire && rest > 0 ? 1 : 0;
+export function groupFootprint(
+  gap: number,
+  needsStartingWire: boolean,
+  previousRun = 0,
+  branchReach = 0,
+  {
+    stages = Math.ceil(gap / MAX_REPEATER_DELAY),
+    renewed = false,
+  }: { stages?: number; renewed?: boolean } = {},
+) {
+  const restCells = stages - 1;
+  const cap = renewed && !branchReach ? WIRE_STRENGTH : MAX_PAD_RUN;
+
+  const lead = needsStartingWire && restCells > 0 ? 1 : 0;
   const lastSlotCap = branchReach
     ? Math.min(MAX_PAD_RUN, WIRE_STRENGTH - 1 - branchReach - (restCells === 0 ? previousRun : 0))
-    : MAX_PAD_RUN;
-  const firstSlotCap = Math.min(
-    MAX_PAD_RUN,
-    WIRE_STRENGTH - previousRun - lead,
-    restCells === 0 ? lastSlotCap : MAX_PAD_RUN,
-  );
+    : cap;
+  const firstSlotCap = Math.min(cap, WIRE_STRENGTH - previousRun - lead, restCells === 0 ? lastSlotCap : cap);
   return {
-    delay,
-    rest,
     restCells,
     lead,
     firstSlotCap,
     lastSlotCap,
-    padCapacity: firstSlotCap + (restCells === 0 ? 0 : (restCells - 1) * MAX_PAD_RUN + lastSlotCap),
+    padCapacity: firstSlotCap + (restCells === 0 ? 0 : (restCells - 1) * WIRE_STRENGTH + lastSlotCap),
     noteOffset: lead + restCells + (branchReach ? 2 : 1),
   };
 }
@@ -208,11 +211,17 @@ export function naturalSamples(
         previousRun,
         lateralReach(n, layout),
       );
+      // The same time gap can use up to one timing stage per redstone tick.
+      const gap = atRt - (previous?.atRt ?? 0);
+      const widest = groupFootprint(gap, !previous, previousRun, lateralReach(n, layout), {
+        stages: gap,
+        renewed: true,
+      });
       previousRuns[i] = conveyorLength(n, layout);
       lane.push({
         atRt,
         x: (previous ? previous.x + Math.max(1, previousRun) : 0) + footprint.noteOffset,
-        padCapacity: footprint.padCapacity,
+        padCapacity: widest.noteOffset - footprint.noteOffset + widest.padCapacity,
       });
       notesLeft -= n;
     }

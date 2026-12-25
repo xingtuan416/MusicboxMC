@@ -133,6 +133,7 @@ export function collectEvents(
             instrument: voicing.instrument,
             span,
             outside: fit.outside,
+            action: options.outOfRange,
           });
         }
       }

@@ -24,6 +24,8 @@ const CORE_ERROR_TEXT: Record<CoreErrorCode, (details: CoreErrorDetails) => stri
     `命令播放需 ${value(d, 'chainLength')} 个链步骤，必须小于预算 ${value(d, 'budget')}；未生成投影`,
   COMMAND_CHAIN_DISCONTINUOUS: () => '命令方块链不连续',
 
+  START_WIRING_UNALIGNED: () => '入口没有对齐，无法安全接线。请关闭自动接线后重试。',
+  START_WIRING_CROWDED: () => '入口过近，无法隔离支路。请关闭自动接线后重试。',
   FORCED_INVALID_CONFIG: () => '强制合并要求有效的 TPS、电路层坐标和主线间距',
   FORCED_SUPPORT_LAYER: () => '强制合并要求支撑层位于电路层正下方',
   FORCED_INVALID_NOTE_TIME: () => '强制合并音符时间必须是非负整数游戏刻',

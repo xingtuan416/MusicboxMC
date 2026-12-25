@@ -37,10 +37,11 @@ export interface OctaveFit {
  *
  * The offset that leaves the fewest notes outside the instrument's two octaves wins;
  * a tie goes to the smallest shift, so a track that already fits is never moved. The
- * residual notes are then handled by the out-of-range policy.
+ * residual notes are then handled by the out-of-range policy. Each pitch can carry
+ * a count so callers can reuse a histogram in place of individual events.
  */
 export function chooseOctaveOffset(
-  notes: ReadonlyArray<{ midi: number }>,
+  notes: ReadonlyArray<{ midi: number; count?: number }>,
   instrument: NoteBlockInstrument,
   transpose = 0,
 ): OctaveFit {
@@ -49,16 +50,19 @@ export function chooseOctaveOffset(
   const [low, high] = range;
 
   const fits = new Map<number, number>();
+  let totalNotes = 0;
   for (const note of notes) {
+    const count = note.count ?? 1;
+    totalNotes += count;
     const pitch = note.midi + 12 * transpose;
     const min = Math.ceil((low - pitch) / 12);
     const max = Math.floor((high - pitch) / 12);
     if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max)) continue;
-    for (let offset = min; offset <= max; offset++) fits.set(offset, (fits.get(offset) ?? 0) + 1);
+    for (let offset = min; offset <= max; offset++) fits.set(offset, (fits.get(offset) ?? 0) + count);
   }
-  let best: OctaveFit = { offset: 0, outside: notes.length };
+  let best: OctaveFit = { offset: 0, outside: totalNotes };
   for (const [offset, count] of fits) {
-    const outside = notes.length - count;
+    const outside = totalNotes - count;
     const closer = Math.abs(offset) < Math.abs(best.offset);
     const sameDistance = Math.abs(offset) === Math.abs(best.offset);
     if (

@@ -29,7 +29,7 @@ export default tseslint.config(
 
   {
     // The renderer is still plain JS running in a browser context.
-    files: ['src/renderer/**/*.js'],
+    files: ['src/renderer/**/*.js', 'web/**/*.js'],
     languageOptions: {
       sourceType: 'module',
       globals: { ...globals.browser },

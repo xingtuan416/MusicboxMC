@@ -593,9 +593,6 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
     }
   }
 
-  // Legacy merging adds simultaneous notes, so merge first and only then work out the
-  // spacing and the whole-track octave shift. Forced merging is different: it builds one
-  // spine for the whole song, so it must keep every source track's own voicing separate.
   // Map every source track once, before merging. The octave fit belongs to the track,
   // not to the lane: two tracks that share an instrument keep the octave that suits
   // each of them, and the shared lane is simply the union of the mapped notes. Fitting
@@ -637,6 +634,7 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
             instrument: input.voicing.instrument,
             span,
             outside: fit.outside,
+            action: opts.outOfRange ?? 'warn',
           });
         }
       }
@@ -673,7 +671,8 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
     });
     return {
       ...forced,
-      warnings: [...instrumentWarnings, ...forced.warnings],
+      // Keep the song-wide layout decision visible even when hundreds of notes were dropped.
+      warnings: [...forced.warnings, ...instrumentWarnings],
       rangeShift: rangeShiftTotal,
       trackInstruments: trackInstrumentsFor(inputs, assignments, opts.transpose),
     };

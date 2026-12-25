@@ -88,6 +88,18 @@ const { join, resolve } = require('node:path');
       return Object.keys(api).sort();
     });
     check(surface.length >= 8, 'bridge exposes ' + surface.length + ' methods: ' + surface.join(', '));
+    const audioAssets = await page.evaluate(async () => {
+      const rejected = await window.musicbox.auditionSamples(['../app']);
+      const response = await fetch('./audition-piano/harp.ogg');
+      const audio = new AudioContext();
+      try {
+        const sample = await audio.decodeAudioData(await response.arrayBuffer());
+        return Object.keys(rejected).length === 0 && response.ok && sample.duration > 0;
+      } finally {
+        await audio.close();
+      }
+    });
+    check(audioAssets, 'audition decodes a built-in piano sample and rejects arbitrary sample names');
 
     // 2. analyze: real parsing in the real main process.
     const analyzed = await page.evaluate((path) => window.musicbox.analyze(path), song);
@@ -281,6 +293,19 @@ const { join, resolve } = require('node:path');
         existsSync(packPath) &&
         readFileSync(packPath).equals(readFileSync(resolve('assets/musicboxmc-piano-pack-1.20.4.zip'))),
       'saveResourcePack copies the verified bundled resource pack',
+    );
+
+    // Check the real sample, including its revision inside a packaged app.
+    await page.locator('[data-goto="2"]:visible').first().click({ timeout: 5000 });
+    await page.click('#btnTryDemo', { timeout: 5000 });
+    await page.waitForSelector('#btnQuickCheck:visible, #importError:visible', { timeout: 5000 });
+    if (await page.isVisible('#importError')) throw new Error(await page.textContent('#importErrTech'));
+    await page.click('#btnQuickCheck', { timeout: 5000 });
+    check((await page.textContent('#valNotes')).trim() === '95', 'demo imports all 95 notes');
+    await page.waitForSelector('#auditionPlayer:visible', { timeout: 10000 });
+    check(
+      await page.isEnabled('#btnGoGenerate'),
+      'quick check reaches audition and export without a save dialog',
     );
 
     // 6. windowControl: the frameless title bar's buttons reach the real window.

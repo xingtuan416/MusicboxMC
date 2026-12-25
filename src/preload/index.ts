@@ -9,6 +9,8 @@ import type {
   SmartPlanResult,
 } from '../main/service';
 import type { Preferences } from '../main/preferences';
+import type { AuditionSamples } from '../main/auditionSamples';
+import type { NoteBlockInstrument } from '../core/palette/instruments';
 
 /** Facts the About section states about this build. */
 export interface AppInfo {
@@ -44,10 +46,14 @@ export type WindowAction = 'minimize' | 'maximize' | 'close';
 export interface MusicboxApi {
   /** Open a file dialog and return the chosen MIDI path; returns null on cancel */
   chooseMidi(): Promise<string | null>;
+  /** Fixed path of the bundled demo, selected by the main process. */
+  demoMidi(): Promise<string>;
   /** Write a copy of the bundled resource pack where the user chooses; null on cancel */
   saveResourcePack(): Promise<string | null>;
   /** Parse only, without generating circuits */
   analyze(path: string): Promise<AnalyzeResult>;
+  /** Read Minecraft's fixed note-block samples for the requested instruments. */
+  auditionSamples(instruments: NoteBlockInstrument[]): Promise<AuditionSamples>;
   /** Check without encoding, or export to an authorized target. */
   generate(
     path: string,
@@ -94,8 +100,10 @@ export interface MusicboxApi {
 
 const api: MusicboxApi = {
   chooseMidi: () => ipcRenderer.invoke('dialog:choose-midi'),
+  demoMidi: () => ipcRenderer.invoke('song:demo-path'),
   saveResourcePack: () => ipcRenderer.invoke('dialog:save-resource-pack'),
   analyze: (path) => ipcRenderer.invoke('song:analyze', path),
+  auditionSamples: (instruments) => ipcRenderer.invoke('audition:samples', instruments),
   generate: (path, options, output, id, revision) =>
     ipcRenderer.invoke('song:generate', path, options, output, id, revision),
   cancelGeneration: (id) => ipcRenderer.invoke('song:cancel', id),

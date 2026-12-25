@@ -8,6 +8,15 @@ describe('generate option sanitisation at the IPC boundary', () => {
       sanitizeGenerateOptions({ transpose: { 0: 1, '': 8, '01': 2, 2: 0.05, 3: 1e308, 4: -8 } }),
     ).toEqual({ transpose: { 0: 1, 4: -8 } });
   });
+
+  it('accepts whole semitone shifts up to four octaves in either direction', () => {
+    for (const shift of [-48, -13, 0, 13, 48]) {
+      expect(sanitizeGenerateOptions({ transposeSemitones: shift }).transposeSemitones).toBe(shift);
+    }
+    for (const shift of [-49, 49, 1.5, '12', Number.NaN]) {
+      expect(sanitizeGenerateOptions({ transposeSemitones: shift })).toEqual({});
+    }
+  });
   it('drops invalid modes, policies, numbers and non-booleans', () => {
     expect(
       sanitizeGenerateOptions({
@@ -17,6 +26,7 @@ describe('generate option sanitisation at the IPC boundary', () => {
         baseTps: 0,
         dMax: 99,
         mergeSameInstrument: 'yes',
+        autoWire: 'yes',
         commandPlayback: 1,
       }),
     ).toEqual({});

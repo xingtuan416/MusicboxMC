@@ -6,6 +6,6 @@
     // testing, so let the tests import them without checking the JS itself.
     "allowJs": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"],
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "web/**/*.ts"],
   "exclude": ["node_modules", "dist", "release"]
 }

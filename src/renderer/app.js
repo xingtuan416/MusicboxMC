@@ -14,7 +14,8 @@
 import { devLog, initDevMode, isDevMode, refreshDev, registerDev, setDevMode, wrapApi } from './devmode.js';
 import { $, state } from './state.js';
 import { scaleForCell } from './previewGeometry.js';
-import { instrumentName } from './instruments.js';
+import { instrumentName, trackDisplayName } from './instruments.js';
+import { pauseAudition, setAudition } from './audition.js';
 import { savePack, showPackNudge } from './resourcepack.js';
 import {
   focusPreviewCell,
@@ -169,6 +170,7 @@ function goStep(target) {
   const next = Math.max(1, Math.min(steps.length, Number(target)));
   if (next === state.step) return;
   if (activeJob?.kind === 'export' && activeJob.stage === 'write') return;
+  if (state.step === 6) pauseAudition();
   if ((state.step === 6 || state.step === 7) && next !== state.step && activeJob) {
     void cancelJob();
   }
@@ -223,6 +225,9 @@ function goStep(target) {
 /** 'empty' | 'loading' | 'error' | 'loaded' */
 function setImportView(mode) {
   $('importEmpty').style.display = mode === 'empty' ? 'flex' : 'none';
+  $('btnTryDemo').hidden = mode !== 'empty';
+  $('btnStep2Next').hidden = mode === 'empty';
+  $('btnQuickCheck').hidden = mode !== 'loaded';
   $('importLoading').style.display = mode === 'loading' ? 'flex' : 'none';
   $('importError').style.display = mode === 'error' ? 'flex' : 'none';
   $('importLoaded').style.display = mode === 'loaded' ? 'flex' : 'none';
@@ -275,6 +280,7 @@ let latestDevResult = null;
 
 function clearCheck() {
   checkedSignature = null;
+  setAudition(null);
   $('checkSummary').textContent = '生成时发现的问题会列在这里。';
   $('sumAssignments').textContent = '生成后显示每条轨的乐器';
   $('issueList').replaceChildren();
@@ -295,6 +301,8 @@ function resetImport() {
   state.midiRevision = undefined;
   state.song = null;
   state.tracks = [];
+  state.transposeSemitones = 0;
+  state.transposePreview = null;
   state.leadTrackIndex = null;
   state.leadBasis = null;
   state.output = null;
@@ -322,6 +330,7 @@ async function loadMidi(path) {
     state.midiPath = result.path ?? path;
     state.midiRevision = result.sourceRevision;
     state.song = result.song;
+    state.transposePreview = result.transposePreview ?? null;
     // A MIDI file routinely carries tracks that hold no notes - a conductor track, or one
     // whose channel was never used. They compile to nothing, so listing them offers the
     // user a choice that does nothing.
@@ -369,17 +378,19 @@ async function loadMidi(path) {
 
 let choosingMidi = false;
 
-async function chooseMidiFile() {
+async function chooseMidiFile(demo = false) {
   if (choosingMidi) return;
   choosingMidi = true;
   const token = importToken;
   let path;
   try {
-    path = await api.chooseMidi();
+    path = demo ? await api.demoMidi() : await api.chooseMidi();
   } catch (error) {
     if (token === importToken) {
       resetImport();
       showImportError(error?.message || String(error));
+      if (demo)
+        $('importErrDetail').textContent = '无法读取内置样曲。请重新安装应用，或选择自己的 MIDI 文件。';
     }
     return;
   } finally {
@@ -387,6 +398,7 @@ async function chooseMidiFile() {
   }
   if (!path || token !== importToken) return; // Cancelled or replaced by a drop.
   await loadMidi(path);
+  if (demo && state.step === 2 && state.midiPath === path) $('btnQuickCheck').focus();
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -422,9 +434,7 @@ function renderTracks(popIndex = -1) {
     // count. Putting the instrument on the small line instead reads as a data dump.
     const name = document.createElement('div');
     name.className = 'track-name';
-    const heading = track.name ? `音轨 ${track.index + 1}：${track.name}` : `音轨 ${track.index + 1}`;
-    const kind = track.percussion ? `${track.instrument} · 打击乐` : track.instrument;
-    name.textContent = kind ? `${heading}（${kind}）` : heading;
+    name.textContent = `音轨 ${track.index + 1}：${trackDisplayName(track)}`;
     const meta = document.createElement('div');
     meta.className = 'track-meta tnum';
     meta.textContent = `${number(track.noteCount)} 个音符 · 平均力度 ${Math.round(track.meanVelocity * 100)}%`;
@@ -485,11 +495,11 @@ function preferredLead(tracks) {
 /** One line naming the track that was picked, and what picking it does. */
 function leadReasonText(selected) {
   if (!selected) return '至少选择一条音轨后才能指定主音轨。';
-  const label = selected.name ? `${selected.instrument} · ${selected.name}` : selected.instrument;
+  const label = trackDisplayName(selected);
   if (state.leadBasis === 'manual') {
     return `已选「${label}」：玩家会站在这一条轨上，其余轨道按远近排在两侧。`;
   }
-  return `自动推荐「${label}」：它是这几条轨里平均力度最高的一条，也就是全曲最响的那条。`;
+  return `自动推荐「${label}」。它的平均 MIDI 力度最高，建议沿这条轨跟听。`;
 }
 
 function syncLeadPicker() {
@@ -531,8 +541,7 @@ function syncLeadPicker() {
 
     const name = document.createElement('span');
     name.className = 'lead-row-name';
-    const label = track.name ? `${track.instrument} · ${track.name}` : track.instrument;
-    name.textContent = `音轨 ${track.index + 1}：${label}`;
+    name.textContent = `音轨 ${track.index + 1}：${trackDisplayName(track)}`;
 
     const tag = document.createElement('span');
     tag.className = 'lead-row-tag';
@@ -603,6 +612,7 @@ function selectionSignature() {
     excluded,
     lead,
     state.dMax,
+    state.transposeSemitones,
     state.redstoneLayout,
     state.baseTps,
     state.outOfRange,
@@ -768,9 +778,68 @@ function setCardHidden(id, hidden) {
   if (card) card.hidden = hidden;
 }
 
+function transposeLabel(shift) {
+  if (shift === 0) return '原调';
+  return `${shift < 0 ? '降' : '升'} ${Math.abs(shift)} 个半音`;
+}
+
+/** The import response already contains every shift's count for each track and voice mode. */
+function syncTranspose() {
+  const input = $('transposeInput');
+  const suggestion = $('btnTransposeBest');
+  const { transposePreview, transposeSemitones, instrumentMode } = state;
+  const limit = transposePreview?.limit ?? 0;
+  const profiles = state.tracks
+    .filter((track) => track.checked)
+    .map((track) => transposePreview?.tracks[track.index]?.[instrumentMode])
+    .filter(Boolean);
+  const counts = profiles.length
+    ? Array.from({ length: 2 * limit + 1 }, (_, index) =>
+        profiles.reduce((total, profile) => total + profile[index], 0),
+      )
+    : [];
+  const count = counts[transposeSemitones + limit];
+  const label = transposeLabel(transposeSemitones);
+  $('sumTranspose').textContent = count === undefined ? label : `${label} · 超出 ${count} 音`;
+  $('transposeStatus').textContent =
+    count === undefined ? '请选择要移调的旋律音轨。' : `${count} 个音符超出音域`;
+  input.min = String(-limit);
+  input.max = String(limit);
+  input.disabled = counts.length === 0;
+  if (document.activeElement !== input) input.value = String(transposeSemitones);
+
+  for (const button of document.querySelectorAll('[data-transpose]')) {
+    const shift = Number(button.dataset.transpose);
+    const pressed = shift === transposeSemitones;
+    button.classList.toggle('selected', pressed);
+    button.setAttribute('aria-pressed', String(pressed));
+    button.disabled = input.disabled;
+    const outside = counts[shift + limit];
+    button.querySelector('[data-transpose-count]').textContent =
+      outside === undefined ? '' : `${outside} 音超出`;
+  }
+
+  // Keep the smallest change from the original pitch when several choices fit equally well.
+  let best = 0;
+  for (let shift = -limit; shift <= limit; shift++) {
+    const outside = counts[shift + limit];
+    const bestOutside = counts[best + limit];
+    if (outside < bestOutside || (outside === bestOutside && Math.abs(shift) < Math.abs(best))) {
+      best = shift;
+    }
+  }
+  const bestCount = counts[best + limit];
+  suggestion.hidden = !(bestCount < count);
+  if (!suggestion.hidden) {
+    suggestion.value = String(best);
+    suggestion.textContent = `超出最少：${transposeLabel(best)}（${bestCount} 音）`;
+  }
+}
+
 function syncSummary() {
   syncSmartPanel();
   syncOptionBoxes();
+  syncTranspose();
   const extended = state.instrumentMode === 'extended';
   const pitch = extended ? '扩展竖琴音域 · 钢琴 F#1–F#7' : '原版乐器 · 各乐器两个八度';
   const columnCapacity = 2 * state.dMax + 1;
@@ -778,7 +847,7 @@ function syncSummary() {
     state.backend === 'command'
       ? ''
       : state.merge === 'force'
-        ? ` · 紧凑布局同刻最多 ${Math.min(columnCapacity, 27)} 音，超出改用分段布线`
+        ? ` · 紧凑布局同刻最多 ${Math.min(columnCapacity, 27)} 音，超出后全曲改用两行总线`
         : ` · 每轨同刻最多 ${columnCapacity} 音，超出拆轨`;
   $('sumPitch').textContent = pitch + capacity;
   const packWanted = state.smartSelection
@@ -881,7 +950,10 @@ function syncSummary() {
   const forced = state.merge === 'force';
   const singleTrack = state.tracks.filter((track) => track.checked).length <= 1;
   setCardHidden('leadPanel', singleTrack);
-  $('sumRedstoneLayout').textContent = state.redstoneLayout === 'lateral' ? '横向分支' : '石顶铺粉';
+  $('btnAutoWire').setAttribute('aria-checked', String(state.autoWire));
+  $('sumRedstoneLayout').textContent =
+    (state.redstoneLayout === 'lateral' ? '横向分支' : '石顶铺粉') +
+    (state.autoWire ? ' · 自动接线' : ' · 手动接线');
   setCardHidden('fold-redstone-layout', command);
   setCardHidden('dMaxField', command);
   setCardHidden('annotateCard', command);
@@ -913,6 +985,7 @@ function generateOptions() {
     baseTps: state.baseTps,
     dMax: state.dMax,
     outOfRange: state.outOfRange,
+    transposeSemitones: state.transposeSemitones,
     instrumentMode: state.instrumentMode,
     // The generator works on exclusions, so a track the user cleared is left out.
     excludeTracks: state.tracks.filter((track) => !track.checked).map((track) => track.index),
@@ -925,6 +998,7 @@ function generateOptions() {
     laneShareSparseBelow: state.laneShareSparseBelow,
     centerLead: state.centerLead,
     annotateLanes: state.annotateLanes,
+    autoWire: state.autoWire,
     laneRide: state.laneRide,
   };
   // A lead the user picked by hand keeps centring the lanes after smart routing is off; an
@@ -1019,6 +1093,7 @@ function syncJobControls() {
   const canExport = state.output !== null && !busy;
   $('btnChooseOutput').disabled = busy || !state.midiPath;
   $('btnStartGen').disabled = busy || !state.midiPath || !state.tracks.some((track) => track.checked);
+  $('btnQuickCheck').disabled = $('btnStartGen').disabled;
   const hasCheckedLayout = checkedSignature === generationSignature();
   $('btnGoGenerate').disabled = busy || !hasCheckedLayout;
   $('btnRetryGen').disabled = !canExport;
@@ -1183,12 +1258,19 @@ function showResult(result) {
   $('doneSize').textContent = bytesText(result.bytes);
 
   const inputs = result.startInputs ?? [];
+  const wiring = result.startWiring;
+  $('doneInputTitle').textContent = wiring ? '查看启动按钮的相对坐标' : '查看供电点的相对坐标';
   $('doneTriggerHint').textContent =
     result.playbackMode === 'command'
       ? '启用命令方块，粘贴结构后按 Start / Restart 启动。'
-      : inputs.length > 1
-        ? `将 ${inputs.length} 个独立供电点接到同一个按钮，确保同一游戏刻送电。`
-        : '在主线起点接上红石线和按钮。';
+      : wiring
+        ? '按金块上的石质按钮启动' +
+          (wiring.outputs.length > 1 ? `，${wiring.outputs.length} 路同步。` : '。') +
+          (wiring.delayTicks ? ` 接线统一延迟 ${wiring.delayTicks} 游戏刻。` : '') +
+          (size?.x > 96 ? ' 沿 X 方向跟听，保持电路所在区块加载。' : '')
+        : inputs.length > 1
+          ? `将 ${inputs.length} 个独立供电点接到同一个按钮，确保同一游戏刻送电。`
+          : '在主线起点接上红石线和按钮。';
   $('doneInputs').hidden = inputs.length === 0;
   $('doneInputs').open = false;
   $('doneInputList').textContent = inputs.map(({ x, y, z }) => `(${x}, ${y}, ${z})`).join('、');
@@ -1257,6 +1339,12 @@ document.addEventListener('click', (event) => {
   if (fold) {
     toggleFoldCard(fold.getAttribute('data-fold'));
     playNote(380, 'sine', 0.06);
+    return;
+  }
+
+  const transposePreset = target.closest('[data-transpose]');
+  if (transposePreset) {
+    setTranspose(Number(transposePreset.dataset.transpose));
     return;
   }
 
@@ -1413,6 +1501,7 @@ window.addEventListener('dragover', (event) => {
 });
 window.addEventListener('drop', (event) => event.preventDefault());
 $('btnChangeFile').addEventListener('click', () => void chooseMidiFile());
+$('btnTryDemo').addEventListener('click', () => void chooseMidiFile(true));
 $('btnResetImport').addEventListener('click', () => {
   resetImport();
   setImportView('empty');
@@ -1472,6 +1561,12 @@ $('btnCenterLead').addEventListener('click', () => {
   playNote(state.centerLead ? 500 : 320, 'sine', 0.07);
 });
 
+$('btnAutoWire').addEventListener('click', () => {
+  if (state.backend === 'command') return;
+  state.autoWire = !state.autoWire;
+  syncSummary();
+});
+
 $('btnAnnotateLanes').addEventListener('click', () => {
   if (state.backend === 'command') return;
   state.annotateLanes = !state.annotateLanes;
@@ -1500,6 +1595,42 @@ $('leadTrackList').addEventListener('click', (event) => {
   // chose, so smart selection stays on; the lead card and the check page both say "手动指定".
   syncSummary();
   playNote(460, 'sine', 0.07);
+});
+
+function setTranspose(shift) {
+  if (shift === state.transposeSemitones) return;
+  state.transposeSemitones = shift;
+  $('transposeInput').value = String(shift);
+  syncSummary();
+}
+
+$('transposeInput').addEventListener('input', (event) => {
+  const input = event.target;
+  if (input.validity.valid && Number.isSafeInteger(input.valueAsNumber)) {
+    setTranspose(input.valueAsNumber);
+  }
+});
+
+$('transposeInput').addEventListener('change', (event) => {
+  const input = event.target;
+  const limit = state.transposePreview?.limit ?? 0;
+  const value = Number.isFinite(input.valueAsNumber)
+    ? Math.round(input.valueAsNumber)
+    : state.transposeSemitones;
+  setTranspose(Math.min(limit, Math.max(-limit, value)));
+  input.value = String(state.transposeSemitones);
+});
+
+$('btnTransposeBest').addEventListener('click', (event) => {
+  setTranspose(Number(event.target.value));
+  $('transposeInput').focus();
+});
+
+$('btnAuditionTranspose').addEventListener('click', () => {
+  goStep(4);
+  const fold = document.querySelector('[data-fold="fold-transpose"]');
+  if (fold.getAttribute('aria-expanded') !== 'true') toggleFoldCard('fold-transpose');
+  $('transposeInput').focus();
 });
 
 $('dMaxInput').addEventListener('change', (event) => {
@@ -1535,12 +1666,14 @@ $('btnSavePack').addEventListener('click', () => void saveResourcePack());
 $('btnGetResourcePack').addEventListener('click', () => void saveResourcePack());
 
 $('btnChooseOutput').addEventListener('click', () => void chooseOutputFile());
-$('btnStartGen').addEventListener('click', () => {
+function openCheck() {
   if (activeJob) return;
   const alreadyChecked = checkedSignature === generationSignature();
   goStep(6);
   if (!alreadyChecked) void runCheck();
-});
+}
+$('btnStartGen').addEventListener('click', openCheck);
+$('btnQuickCheck').addEventListener('click', openCheck);
 
 // The check step's button is the only thing that writes a file.
 $('btnGoGenerate').addEventListener('click', async () => {
@@ -1869,7 +2002,7 @@ function renderSmartResult(result) {
     }[smart.leadBasis] || '自动推荐';
   const leadLine = result.mergedAllTracks
     ? '主音轨：全曲合并成一条主线，没有独立主音轨（站到主线那一行）'
-    : `主音轨：${lead ? `轨 ${lead.index + 1}「${lead.name || lead.instrument}」` : '未指定'} · ${leadBasis}`;
+    : `主音轨：${lead ? `轨 ${lead.index + 1}「${lead.name || trackDisplayName(lead)}」` : '未指定'} · ${leadBasis}`;
 
   const lines = [
     `分类：${category}`,
@@ -1886,6 +2019,10 @@ function renderSmartResult(result) {
       `合并方式：${mergeLabel[smart.mergeMode] ?? smart.mergeMode}`,
       leadLine,
     );
+    if (result.startWiring?.outputs.length > 1) {
+      const { outputs, delayTicks } = result.startWiring;
+      lines.push(`自动接线 · 1 个按钮同步启动 ${outputs.length} 路，接线延迟 ${delayTicks} 游戏刻`);
+    }
     if (result.preview?.size?.x > 2 * smart.audibleRadius) {
       lines.push('随播放沿 X 方向走动，保持在当前发声音符附近。');
     }
@@ -2048,7 +2185,7 @@ function renderAssignmentTable(containerId, result) {
     if (info.source === 'fallback') notes.push('未识别，按竖琴');
     if (info.substituted) notes.push('扩展模式替代');
     if (info.octaveOffset !== 0) notes.push(`整轨${info.octaveOffset > 0 ? '升' : '降'}八度`);
-    if (info.outsideNotes > 0) notes.push(`${info.outsideNotes} 个音单独移调`);
+    if (info.outsideNotes > 0) notes.push(`${info.outsideNotes} 个音超出音域`);
     if (info.effective === 'drums') notes.push('鼓通道按音符映射');
     const hosts = hostOfGuest.get(info.trackIndex);
     if (hosts) notes.push(`借轨到${hosts.map((index) => `轨${index + 1}`).join('、')}`);
@@ -2125,6 +2262,7 @@ async function runCheck() {
     }
 
     checkedSignature = job.signature;
+    setAudition(result);
     renderIssues(result);
     renderSmartResult(result);
     renderTrackChips(result);

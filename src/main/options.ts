@@ -1,7 +1,7 @@
 import { DEFAULT_COMMAND_CHAIN_BUDGET } from '../core/command';
 import type { BlockOverrides, BlockTable } from '../core/palette/blockTable';
 import type { PitchRegion } from '../core/palette/pitchMap';
-import type { GenerateOptions } from './types';
+import { MAX_TRANSPOSE_SEMITONES, type GenerateOptions } from './types';
 
 const BLOCK_SLOTS: ReadonlyArray<keyof BlockTable> = ['wireSupport', 'noteBase', 'floor'];
 const PITCH_REGIONS: ReadonlySet<string> = new Set(['A', 'B', 'C', 'D', 'E']);
@@ -43,6 +43,13 @@ export function sanitizeGenerateOptions(raw: unknown): GenerateOptions {
         input.excludeTracks.filter((value): value is number => Number.isSafeInteger(value) && value >= 0),
       ),
     ].sort((a, b) => a - b);
+  }
+  if (
+    typeof input.transposeSemitones === 'number' &&
+    Number.isSafeInteger(input.transposeSemitones) &&
+    Math.abs(input.transposeSemitones) <= MAX_TRANSPOSE_SEMITONES
+  ) {
+    options.transposeSemitones = input.transposeSemitones;
   }
   if (isRecord(input.transpose)) {
     const transpose: Record<number, number> = {};
@@ -96,8 +103,10 @@ export function sanitizeGenerateOptions(raw: unknown): GenerateOptions {
     options.forceMergeSameInstrument = input.forceMergeSameInstrument;
   }
   if (typeof input.smartSelection === 'boolean') options.smartSelection = input.smartSelection;
+  if (typeof input.autoInstrument === 'boolean') options.autoInstrument = input.autoInstrument;
   if (typeof input.laneSharing === 'boolean') options.laneSharing = input.laneSharing;
   if (typeof input.centerLead === 'boolean') options.centerLead = input.centerLead;
+  if (typeof input.autoWire === 'boolean') options.autoWire = input.autoWire;
   if (typeof input.annotateLanes === 'boolean') options.annotateLanes = input.annotateLanes;
   if (typeof input.laneRide === 'boolean') options.laneRide = input.laneRide;
   if (

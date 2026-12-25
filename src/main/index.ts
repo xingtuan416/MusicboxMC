@@ -13,6 +13,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { copyFileSync, existsSync, lstatSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { allowedExternalUrl } from './externalLink';
+import { getAuditionSamples } from './auditionSamples';
 import type { GenerateOptions, GenerationStage } from './types';
 import { SongTasks } from './songTasks';
 import { sourceRevision } from './sourceRevision';
@@ -116,7 +117,7 @@ function serveRenderer(): void {
     const headers = new Headers(response.headers);
     headers.set(
       'Content-Security-Policy',
-      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
     );
     return new Response(response.body, { status: response.status, headers });
   });
@@ -207,6 +208,14 @@ function registerIpc(): void {
     });
   };
 
+  handle('audition:samples', (_event, instruments: unknown) =>
+    getAuditionSamples(
+      instruments,
+      join(app.getPath('appData'), '.minecraft', 'assets'),
+      join(app.getPath('userData'), 'note-samples'),
+    ),
+  );
+
   handle('dialog:choose-midi', async () => {
     if (!win || win.isDestroyed()) return null;
     const res = await dialog.showOpenDialog(win, {
@@ -219,6 +228,12 @@ function registerIpc(): void {
     });
     return res.canceled || res.filePaths.length === 0 ? null : res.filePaths[0]!;
   });
+
+  // The same revision checks apply to the built-in score as to a chosen file.
+  // The revision guard needs real, stable filesystem metadata across main and worker threads.
+  handle('song:demo-path', () =>
+    assertFile(join(app.isPackaged ? process.resourcesPath : ASSETS_DIR, 'redstone-overture.mid')),
+  );
 
   // Hand the user a copy of the bundled resource pack. Nothing else reads it.
   handle('dialog:save-resource-pack', async () => {

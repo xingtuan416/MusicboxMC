@@ -1,6 +1,6 @@
 {
   "name": "musicboxmc",
-  "version": "0.4.8",
+  "version": "0.5.0",
   "private": true,
   "description": "MIDI → Minecraft 红石音乐 .litematic 投影生成器",
   "license": "GPL-3.0-only",
@@ -19,6 +19,9 @@
   "main": "dist/src/main/index.js",
   "scripts": {
     "build": "node node_modules/typescript7/bin/tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "verify:web": "npm run build:web && node scripts/verify-web.cjs",
+    "deploy:web": "npm run verify:web && node scripts/deploy-web.mjs",
     "electron:install": "node node_modules/electron/install.js",
     "typecheck": "node node_modules/typescript7/bin/tsc -p tsconfig.json --noEmit && node node_modules/typescript7/bin/tsc -p tsconfig.test.json",
     "start": "npm run electron:install && npm run build && electron dist/src/main/index.js",
@@ -59,6 +62,7 @@
     "globals": "^17.14.0",
     "playwright-core": "^1.65.1",
     "prettier": "^3.10.1",
+    "tar": "^7.5.23",
     "tsx": "^4.19.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.72.2",
@@ -77,7 +81,8 @@
     "files": [
       "dist/**/*",
       "package.json",
-      "!**/*.map"
+      "!**/*.map",
+      "!dist/src/assets/redstone-overture.mid"
     ],
     "win": {
       "icon": "assets/icon.png",
@@ -105,6 +110,12 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "artifactName": "${productName}-Setup-${version}-win-${arch}.${ext}"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "test/fixtures/redstone-overture.mid",
+        "to": "redstone-overture.mid"
+      }
+    ]
   }
 }

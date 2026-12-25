@@ -30,9 +30,7 @@ const limitationsSection = section(knownIssues, '## 产品与游戏内已知限�
 /**
  * Keep only the limitations that still apply.
  *
- * The document keeps a section per fixed issue as well, because that history is what makes
- * the file worth reading; but a release note that lists fixed issues under "limitations"
- * is worse than no note at all.
+ * Omit entries marked fixed from the published limitations.
  */
 const [limitationsIntro, ...limitationSections] = limitationsSection.split(/^### /m);
 const openLimitations = limitationSections

@@ -121,7 +121,14 @@ function validatedMidiChunks(buffer: Uint8Array): Uint8Array {
     offset = end;
   }
   // midi-file expects consecutive tracks. Copy only when it would encounter an unknown chunk.
-  return skippedChunk ? Buffer.concat(chunks) : buffer.subarray(0, offset);
+  if (!skippedChunk) return buffer.subarray(0, offset);
+  const contiguous = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+  let cursor = 0;
+  for (const chunk of chunks) {
+    contiguous.set(chunk, cursor);
+    cursor += chunk.length;
+  }
+  return contiguous;
 }
 
 /** Parse MIDI binary into a normalized SongModel. */

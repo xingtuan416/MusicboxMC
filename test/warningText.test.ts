@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { trackDisplayName } from '../src/renderer/instruments.js';
 import {
   locateWarning,
   trackLabel,
@@ -31,6 +32,37 @@ describe('renderer warningText helpers', () => {
       { trackIndex: 2, tick: 40, x: 24, zBase: 6 },
     ],
   };
+
+  it('distinguishes an undeclared instrument from explicit GM 0 in track and lead labels', () => {
+    const track = { name: 'Flute', detectedInstrument: 'flute', instrument: 'acoustic grand piano' };
+    expect(trackDisplayName(track)).toBe('Flute');
+    expect(trackDisplayName({ ...track, program: 0 })).toContain('acoustic grand piano');
+    expect(trackDisplayName({ ...track, name: '' })).toBe('长笛');
+    expect(trackDisplayName({ ...track, name: '', percussion: true })).toBe('打击乐');
+  });
+
+  it('explains the staged switch, including the first trigger, capacity and actual delay', () => {
+    const warning = { code: 'FORCED_STAGED_LAYOUT', tick: 20, n: 28, limit: 27, ticks: 6, x: 7, z: 28 };
+    const message = warningText(sampleResult, warning);
+    for (const part of ['1.00 秒', '28', '27', '全曲', '两行总线', '6 游戏刻', '0.30 秒']) {
+      expect(message).toContain(part);
+    }
+    expect(locateWarning(sampleResult, warning)).toEqual({ x: 7, z: 28 });
+    expect(warnSeverity(warning)).toBe('warn');
+  });
+
+  it('describes a dropped note accurately in the whole-track overflow notice', () => {
+    const text = warningText(sampleResult, {
+      code: 'INSTRUMENT_RANGE_OVERFLOW',
+      trackIndex: 1,
+      instrument: 'flute',
+      span: 40,
+      outside: 2,
+      action: 'drop',
+    });
+    expect(text).toContain('跳过');
+    expect(text).not.toContain('单独移调');
+  });
 
   it('formats track labels as 1-based numbers', () => {
     expect(trackLabel(sampleResult, 0)).toBe('轨1「Lead」');

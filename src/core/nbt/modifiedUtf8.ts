@@ -36,7 +36,11 @@ export function assertNbtStringLength(value: string): void {
 
 /** Encode a string the way `DataOutput.writeUTF` does. */
 export function encodeModifiedUtf8(value: string): Buffer {
-  const bytes = Buffer.allocUnsafe(value.length * 3);
+  return Buffer.from(modifiedUtf8Bytes(value));
+}
+
+export function modifiedUtf8Bytes(value: string): Uint8Array {
+  const bytes = new Uint8Array(value.length * 3);
   let at = 0;
   // Iterate UTF-16 code units, not code points: a surrogate pair has to stay two
   // three-byte sequences rather than becoming one four-byte sequence.

@@ -38,6 +38,10 @@ const WARN_TEXT = {
     `tick ${w.tick}：量化音群 ${w.n} 个音，超过单轨同刻容量 ${w.limit}，溢出音符另行处理`,
   FORCE_MERGE_LEAD_IN: (w) =>
     `强制合并：全曲统一启动等待 ${w.ticks} 游戏刻，峰值 ${w.peakNotes} 音；曲内相对时序不变`,
+  FORCED_STAGED_LAYOUT: (w, ctx) =>
+    `乐曲第 ${ctx.seconds(w.tick)} 秒有 ${w.n} 个音同时触发，首次超过紧凑布局的 ${w.limit} 音上限。` +
+    `全曲改用两行总线，统一延后 ${w.ticks} 游戏刻（${ctx.seconds(w.ticks)} 秒）启动，音符间隔不变。` +
+    '想保留原布局，可以关闭强制合并后重新检查。',
   FANOUT_EXPANDED: (w) =>
     `tick ${w.tick}：${w.n} 个音使用 ${w.stages} 级续电分支，单级两侧容量 ${w.limit}；仍为同一主线且同刻发声`,
   STARTUP_LEAD_IN: (w, ctx) =>
@@ -69,7 +73,7 @@ const WARN_TEXT = {
     `整轨${w.octaves > 0 ? '升' : '降'} ${Math.abs(w.octaves)} 个八度（${w.notes} 个音）。`,
   INSTRUMENT_RANGE_OVERFLOW: (w, ctx) =>
     `${ctx.label(w.trackIndex)} 跨度 ${w.span} 个半音，超过${instrumentName(w.instrument)}的 24 个半音；` +
-    `${w.outside} 个音会单独移调。`,
+    `${w.outside} 个超域音符的处理方式为${OUT_OF_RANGE_ACTION_TEXT[w.action]}。`,
   DRUM_NOTES_DROPPED: (w, ctx) =>
     `${ctx.label(w.trackIndex)} 有 ${w.count} 个打击乐音符不在 GM 1 鼓音表（35–81）内且轨名未指定乐器，已跳过。`,
 };
@@ -103,6 +107,7 @@ const WARN_TITLE = {
   COMMAND_STRUCTURE_SIZE: '命令方块数量偏多',
   POLYPHONY_EXCEEDED: '和弦超出单轨同刻容量',
   FORCE_MERGE_LEAD_IN: '合并音轨带来的统一延迟',
+  FORCED_STAGED_LAYOUT: '强制合并使全曲改用两行总线',
   FANOUT_EXPANDED: '和弦使用多级分支',
   STARTUP_LEAD_IN: '全曲统一延后',
   OUT_OF_RANGE: '音符超出乐器音域',
@@ -122,6 +127,7 @@ function warnSeverity({ code, action }) {
   if (
     (code === 'OUT_OF_RANGE' && action === 'drop') ||
     code === 'TRACK_SPLIT' ||
+    code === 'FORCED_STAGED_LAYOUT' ||
     code === 'POLYPHONY_EXCEEDED' ||
     code === 'SPATIAL_DRIFT' ||
     code === 'SMART_HEARING_UNREACHED' ||
@@ -148,20 +154,23 @@ function locateWarning(result, warning) {
   if (Number.isFinite(warning.x) && Number.isFinite(warning.z)) {
     return { x: warning.x, z: warning.z };
   }
+  if (!Number.isFinite(warning.tick) || !Number.isInteger(warning.trackIndex)) return null;
   const rows = new Set(
     (result?.previewLanes ?? [])
       .filter((lane) => lane.sourceIndices?.includes(warning.trackIndex))
       .map((lane) => lane.z),
   );
-  const groups = (result?.placed || []).filter(
-    (group) => group.trackIndex === warning.trackIndex || rows.has(group.zBase),
-  );
-  if (groups.length === 0 || !Number.isFinite(warning.tick)) return null;
-  let best = groups[0];
-  for (const group of groups) {
-    if (Math.abs(group.tick - warning.tick) < Math.abs(best.tick - warning.tick)) best = group;
+  let best;
+  let distance = Infinity;
+  for (const group of result?.placed ?? []) {
+    if (group.trackIndex !== warning.trackIndex && !rows.has(group.zBase)) continue;
+    const delta = Math.abs(group.tick - warning.tick);
+    if (delta >= distance) continue;
+    best = group;
+    distance = delta;
+    if (distance === 0) break;
   }
-  return { x: best.x, z: best.zBase };
+  return best ? { x: best.x, z: best.zBase } : null;
 }
 
 /** Name the track a warning is about, falling back to its index. */
@@ -207,6 +216,10 @@ function warningTitle(code) {
 }
 
 function warningText(result, warning) {
+  if (warning.code === 'STARTUP_LEAD_IN' && result?.startWiring?.delayTicks) {
+    const extra = result.startWiring.delayTicks;
+    return `自动接线增加 ${extra} 游戏刻，起始中继器增加 ${warning.ticks} 游戏刻。全曲统一延后 ${extra + warning.ticks} 游戏刻，曲内节拍不变。`;
+  }
   const build = WARN_TEXT[warning.code];
   return build ? build(warning, warningContext(result)) : JSON.stringify(warning);
 }

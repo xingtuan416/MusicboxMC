@@ -3,7 +3,7 @@ import { layout } from '../src/core/layout';
 import { songOfTracks } from './helpers/song';
 
 /**
- * `outOfRangeNotes` is derived from the warning list, and the `octave` policy is
+ * `outOfRangeNotes` used to be derived from the warning list, and the `octave` policy is
  * deliberately silent per note - so a song whose notes had all been shifted reported
  * zero, while the overview claimed that silent degradation was not an option.
  *

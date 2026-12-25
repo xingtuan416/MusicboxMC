@@ -4,7 +4,7 @@ import type { NoteBlockInstrument } from '../palette/instruments';
 import type { OutOfRangePolicy, RegionTable } from '../palette/pitchMap';
 import type { RegionData } from '../litematic/build';
 import type { LayoutWarning, Vec3 } from '../layout/types';
-import { buildSchedule, type RangeShift } from './schedule';
+import { buildSchedule, type RangeShift, type ScheduledEvent } from './schedule';
 import {
   buildBootstrap,
   buildPlaybackChain,
@@ -96,6 +96,7 @@ export interface CommandPlaybackResult {
   totalTicks: number;
   commandBlockCount: number;
   rangeShift: RangeShift;
+  events: ScheduledEvent[];
 }
 
 /**
@@ -190,6 +191,7 @@ export function buildCommandPlayback(
       power,
     },
     warnings,
+    events,
     totalTicks: events[events.length - 1]!.tick,
     commandBlockCount,
     rangeShift,

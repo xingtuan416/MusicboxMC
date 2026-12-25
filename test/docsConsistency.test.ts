@@ -12,12 +12,12 @@ import { join } from 'node:path';
 const DOC_DIR = 'docs';
 const ROOT_DOCS = ['README.md', 'AGENTS.md'];
 
-// Documents that describe how the project behaves *today*. History documents
-// (status, known-issues, the 0.4.0 plan, the changelog) may quote a removed name
-// on purpose, to say that it was removed.
+// Reference documents can use current names. The changelog may cite removed names.
 const CURRENT_DOCS = [
   'docs/logic-guide.md',
   'docs/constants.md',
+  'docs/web.md',
+  'docs/optimization-report.md',
   'docs/README.md',
   'README.md',
   'docs/README.en.md',
@@ -39,7 +39,7 @@ function read(path: string): string {
 
 // `src/core/layout/index.ts`, `test/fixtures/VerifyLitematic.java`, ...
 const PATH_PATTERN =
-  /(?<![\w/])(src|test|scripts|docs)\/[A-Za-z0-9._/-]*\.(ts|js|cjs|mjs|md|json|java|mid|litematic|nbt)/g;
+  /(?<![\w/-])(src|test|scripts|docs|web)\/[A-Za-z0-9._/-]*\.(ts|json|js|cjs|mjs|md|java|mid|litematic|nbt|html|css)/g;
 
 // The Litematica mod sources are quoted for reference, not shipped here.
 const EXTERNAL_PREFIXES = ['src/main/java/'];
@@ -93,8 +93,6 @@ describe('documentation stays in sync with the repository', () => {
     for (const doc of CURRENT_DOCS.filter((path) => existsSync(path))) {
       const lines = read(doc).split('\n');
       lines.forEach((line, index) => {
-        // The logic guide explains the old wording on purpose.
-        if (line.startsWith('我之前在文档里把 MC 轨道写成')) return;
         if (/赛道|车道/.test(line)) hits.push(doc + ':' + (index + 1));
       });
     }

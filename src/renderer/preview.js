@@ -80,7 +80,7 @@ function previewCounts(preview) {
 function regionOfRow(res, z) {
   for (let i = 0; i < res.regions.length; i++) {
     const r = res.regions[i];
-    if (r.trackIndex !== -2 && z >= r.position.z && z < r.position.z + r.size.z) return i;
+    if (r.trackIndex >= -1 && z >= r.position.z && z < r.position.z + r.size.z) return i;
   }
   return -1;
 }

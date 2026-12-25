@@ -111,7 +111,8 @@ export function buildForcedLayout(opts: ForcedOptions): LayoutResult {
 
   // Retain the per-lane capacity and the staged fallback for extreme chords.
   const compactLimit = Math.min(chordCapacity(config.dMax), 2 * (MAX_SIDE_ROWS - 1) + 1);
-  const compact = groups.every((group) => group.notes.length <= compactLimit);
+  const firstOverflow = groups.find((group) => group.notes.length > compactLimit);
+  const compact = firstOverflow === undefined;
   // Only the staged bus needs renewal repeaters and extra startup latency.
   const runSpan = compact ? 0 : perSide * 2;
   const maxStage = compact ? 0 : Math.max(0, Math.floor((Math.ceil(peakNotes / 2) - 1) / perSide));
@@ -133,7 +134,7 @@ export function buildForcedLayout(opts: ForcedOptions): LayoutResult {
   // inter-group gap, exactly as in the ordinary layout. Only the staged fallback
   // needs the song-wide branch-delay compensation.
   const startupDelayTicks = (base + (compact ? 0 : branchDelay)) * GAME_TICKS_PER_REDSTONE_TICK;
-  if (peakNotes > 0 && startupDelayTicks > 0) {
+  if (compact && peakNotes > 0 && startupDelayTicks > 0) {
     warnings.push({
       code: 'FORCE_MERGE_LEAD_IN',
       ticks: startupDelayTicks,
@@ -203,6 +204,7 @@ export function buildForcedLayout(opts: ForcedOptions): LayoutResult {
           notePos: { x: noteX, y: config.circuitY, z },
           blockPos: { x: noteX, y: config.floorY, z },
           note: note.note,
+          instrument: note.instrument,
           block,
           path,
         });
@@ -288,6 +290,17 @@ export function buildForcedLayout(opts: ForcedOptions): LayoutResult {
       }
       totalTicks = Math.max(totalTicks, group.rt * 2 + startupDelayTicks);
 
+      if (group === firstOverflow) {
+        warnings.unshift({
+          code: 'FORCED_STAGED_LAYOUT',
+          tick: group.tick,
+          n: group.notes.length,
+          limit: compactLimit,
+          ticks: startupDelayTicks,
+          x: rootX,
+          z: zBase,
+        });
+      }
       if (!compact && group.notes.length > perSide * 2) {
         warnings.push({
           code: 'FANOUT_EXPANDED',

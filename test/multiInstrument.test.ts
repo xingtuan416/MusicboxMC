@@ -365,6 +365,7 @@ describe('forced single-spine merge on the 16-track fixture', () => {
 
     const generated = generate(FIXTURE, {
       instrumentMode: 'native',
+      autoWire: false,
       forceMergeSameInstrument: true,
     });
     expect(generated.result.success).toBe(true);

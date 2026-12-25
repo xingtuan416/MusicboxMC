@@ -3,7 +3,8 @@ const { mkdirSync, readFileSync, writeFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { Midi } = require('@tonejs/midi');
-const { generate, measureLayout, planSmartSelection } = require('./fresh-dist.cjs').requireFreshService();
+const { analyzeFile, generate, measureLayout, planSmartSelection } =
+  require('./fresh-dist.cjs').requireFreshService();
 const { serveRenderer } = require('./serve-renderer.cjs');
 
 /**
@@ -78,6 +79,7 @@ function buildSingleSource(directory) {
   if (!analyze.result.success) throw new Error(analyze.result.error);
   const result = {
     ...analyze.result,
+    transposePreview: analyzeFile(source).transposePreview,
     path: source,
     outputPath: join(directory, 'ui-check.litematic'),
     appVersion: JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version,
@@ -93,6 +95,7 @@ function buildSingleSource(directory) {
   if (!singleAnalyze.result.success) throw new Error(singleAnalyze.result.error);
   const single = {
     ...singleAnalyze.result,
+    transposePreview: analyzeFile(singleSource).transposePreview,
     path: singleSource,
     outputPath: join(directory, 'ui-check-single.litematic'),
     appVersion: result.appVersion,
@@ -106,7 +109,12 @@ function buildSingleSource(directory) {
   const exported = generate(source, { baseTps: 40, dMax: 6, smartSelection: true }).result;
   if (!exported.success) throw new Error(exported.error);
   const exportFixture = { ...exported, outputPath: result.outputPath };
-  const lateral = generate(source, { dMax: 6, smartSelection: true, redstoneLayout: 'lateral' }).result;
+  const lateral = generate(source, {
+    dMax: 6,
+    smartSelection: true,
+    redstoneLayout: 'lateral',
+    transposeSemitones: 26,
+  }).result;
   if (!lateral.success) throw new Error(lateral.error);
   const lateralFixture = { ...lateral, outputPath: result.outputPath };
 
@@ -147,6 +155,8 @@ function buildSingleSource(directory) {
           },
           generate: async (_path, options, output, id) => {
             window.__calls.push(`${output ? 'export' : 'check'} ${options.redstoneLayout}`);
+            window.__calls.push(`autoWire ${output ? 'export' : 'check'} ${options.autoWire}`);
+            window.__calls.push(`transpose ${output ? 'export' : 'check'} ${options.transposeSemitones}`);
             if (options.redstoneLayout === 'lateral') return lateralFixture;
             if (output) {
               if (output !== 'ui-verification-token') throw new Error('missing Save As token');
@@ -922,6 +932,23 @@ function buildSingleSource(directory) {
       timeout: 40000,
     });
 
+    const auditionButton = page.locator('#btnAudition');
+    const pianoRequest = page.waitForResponse((response) => response.url().includes('/audition-piano/'));
+    await page.locator('#auditionPack').check();
+    await auditionButton.click();
+    if (!(await pianoRequest).ok()) problems.push('the bundled piano audition sample did not load');
+    await page.waitForFunction(() => document.getElementById('btnAudition').textContent === '暂停');
+    if ((await page.locator('#auditionHint').textContent()).includes('失败')) {
+      problems.push('the audition could not decode the bundled piano samples');
+    }
+    await auditionButton.click();
+    const auditionSeek = page.locator('#auditionSeek');
+    await auditionSeek.press('Home');
+    await auditionSeek.press('ArrowRight');
+    if (Number(await auditionSeek.inputValue()) <= 0)
+      problems.push('the audition could not seek by keyboard');
+    await page.locator('#auditionPlayer').screenshot({ path: resolve('out/ui-shots/6-audition.png') });
+
     const canvasImage = () => page.locator('#canvas').evaluate((canvas) => canvas.toDataURL());
     const canvasWidth = () => page.locator('#canvas').evaluate((canvas) => canvas.width);
     const widthBeforeResize = await canvasWidth();
@@ -1236,13 +1263,15 @@ function buildSingleSource(directory) {
     if (Number(done.blocks.replace(/[^0-9]/g, '')) !== expectedBlocks) {
       problems.push(`result counts ${done.blocks}, expected ${expectedBlocks} blocks`);
     }
-    const startCount = exportFixture.startInputs.length;
+    const startCount = exportFixture.startWiring.outputs.length;
     if (
       startCount < 2 ||
-      !done.trigger.includes(`${startCount} 个独立供电点`) ||
-      !done.inputs.includes('(')
+      !done.trigger.includes(`${startCount} 路同步`) ||
+      !done.trigger.includes('按钮') ||
+      !done.inputs.includes('(') ||
+      !(await page.evaluate(() => window.__calls.includes('autoWire export true')))
     ) {
-      problems.push(`result does not identify all external power points: ${done.trigger}`);
+      problems.push(`result does not identify the common start button: ${done.trigger}`);
     }
     if (!done.tps.includes('/tick rate 40') || !(await page.locator('#doneTpsHint').isVisible())) {
       problems.push('result does not explain how to match the selected TPS in game');
@@ -1321,9 +1350,58 @@ function buildSingleSource(directory) {
     });
 
     await page.locator('[data-target="4"]').click();
+    const transposeFold = page.locator('[data-fold="fold-transpose"]');
+    if ((await transposeFold.getAttribute('aria-expanded')) !== 'true') await transposeFold.click();
+    const transposeInput = page.locator('#transposeInput');
+    if (
+      (await transposeInput.getAttribute('min')) !== '-48' ||
+      (await transposeInput.getAttribute('max')) !== '48'
+    ) {
+      problems.push('manual transposition does not offer the full four-octave range');
+    }
+    await page.locator('[data-transpose="-24"]').press('Enter');
+    if ((await transposeInput.inputValue()) !== '-24') {
+      problems.push('the two-octave preset did not apply from the keyboard');
+    }
+    await transposeInput.fill('26');
+    const expectedOutside = await page.evaluate(async () => {
+      const { state } = await import('/state.js');
+      const profile = state.transposePreview;
+      return state.tracks
+        .filter((track) => track.checked)
+        .reduce(
+          (sum, track) =>
+            sum + (profile.tracks[track.index]?.[state.instrumentMode][profile.limit + 26] ?? 0),
+          0,
+        );
+    });
+    if ((await page.locator('#transposeStatus').textContent()) !== `${expectedOutside} 个音符超出音域`) {
+      problems.push('the transpose preview did not refresh after typing a semitone shift');
+    }
+    await page.locator('#fold-transpose').screenshot({ path: resolve('out/ui-shots/4-transpose.png') });
+    const transposeBest = page.locator('#btnTransposeBest');
+    if (!(await transposeBest.isVisible())) {
+      problems.push('the transpose preview did not offer a shift with fewer notes out of range');
+    } else {
+      const bestShift = await transposeBest.getAttribute('value');
+      await transposeBest.click();
+      if (
+        (await transposeInput.inputValue()) !== bestShift ||
+        (await page.locator('#transposeStatus').textContent()) !== '0 个音符超出音域'
+      ) {
+        problems.push('the best-fitting shift did not apply');
+      }
+      await transposeInput.fill('26');
+    }
     const layoutCard = page.locator('#fold-redstone-layout');
     const layoutFold = layoutCard.locator('[data-fold]');
     if ((await layoutFold.getAttribute('aria-expanded')) !== 'true') await layoutFold.click();
+    const autoWire = layoutCard.locator('#btnAutoWire');
+    if ((await autoWire.getAttribute('aria-checked')) !== 'true')
+      problems.push('auto wiring is off by default');
+    await autoWire.click();
+    if ((await autoWire.getAttribute('aria-checked')) !== 'false')
+      problems.push('cannot disable auto wiring');
     const lateralLayout = layoutCard.locator('[data-cfg-val="lateral"]');
     const conveyorLayout = layoutCard.locator('[data-cfg-val="conveyor"]');
     if ((await conveyorLayout.getAttribute('aria-pressed')) !== 'true') {
@@ -1360,12 +1438,20 @@ function buildSingleSource(directory) {
     await page.locator('#step-4 [data-goto="5"]').click();
     await page.locator('#btnStartGen').click();
     await page.waitForFunction(() => window.__calls.includes('check lateral'));
+    if (!(await page.evaluate(() => window.__calls.includes('autoWire check false'))))
+      problems.push('manual wiring lost after backend change');
+    if (!(await page.evaluate(() => window.__calls.includes('transpose check 26')))) {
+      problems.push('the check request did not include the manually entered semitone shift');
+    }
     await page.waitForFunction(async (width) => {
       const { state } = await import('/state.js');
       return state.checkedResult?.preview.size.z === width;
     }, lateralFixture.preview.size.z);
     await page.locator('#btnGoGenerate').click();
     await page.waitForFunction(() => window.__calls.includes('export lateral'));
+    if (!(await page.evaluate(() => window.__calls.includes('transpose export 26')))) {
+      problems.push('the export request did not include the manually entered semitone shift');
+    }
     await page.waitForFunction(() => document.getElementById('step-8').classList.contains('active'));
     const lateralBlocks = Number((await page.locator('#doneBlocks').textContent()).replace(/[^0-9]/g, ''));
     if (lateralBlocks !== lateralFixture.regions.reduce((sum, region) => sum + region.blockCount, 0)) {

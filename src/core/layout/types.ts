@@ -1,4 +1,5 @@
 import type { NoteBlockInstrument } from '../palette/instruments';
+import type { OutOfRangePolicy } from '../palette/pitchMap';
 
 export interface Vec3 {
   x: number;
@@ -13,6 +14,8 @@ export interface PlacedNote {
   blockPos: Vec3;
   /** Note block pitch value, 0-24. */
   note: number;
+  /** Instrument stored on the exported note block. */
+  instrument: NoteBlockInstrument;
   /** Base block id, which is what selects the instrument. */
   block: string;
   /**
@@ -146,6 +149,16 @@ export type LayoutWarning =
     }
   /** Song-wide startup compensation in game ticks; music-relative timing is unchanged. */
   | { code: 'FORCE_MERGE_LEAD_IN'; ticks: number; peakNotes: number; sectionCapacity: number }
+  /** First chord that forces the entire song onto the two-row bus. */
+  | {
+      code: 'FORCED_STAGED_LAYOUT';
+      tick: number;
+      n: number;
+      limit: number;
+      ticks: number;
+      x: number;
+      z: number;
+    }
   /** One chord's bus was extended with renewed power, not split into playback tracks. */
   | { code: 'FANOUT_EXPANDED'; tick: number; n: number; limit: number; stages: number }
   /** This group could not be padded with dust to reach the shared X reference line.
@@ -175,6 +188,7 @@ export type LayoutWarning =
       instrument: NoteBlockInstrument;
       span: number;
       outside: number;
+      action: OutOfRangePolicy;
     }
   /** Channel-9 notes that neither the drum map nor the track name could place. */
   | { code: 'DRUM_NOTES_DROPPED'; trackIndex: number; count: number };

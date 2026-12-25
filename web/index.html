@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="免费把 MIDI 转成 Minecraft Java 红石音乐投影。在线选轨、试听、导出 Litematica 文件，乐谱留在自己的设备上。"
+    />
+    <meta name="theme-color" content="#f4f3ee" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; worker-src blob:; connect-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>红石音乐工作台 · MusicboxMC 网页版</title>
+    <style>
+      /* STYLES */
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a class="brand" href="https://xingtuan.dpdns.org/" target="_blank" rel="noopener">
+          <svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true">
+            <path fill="#bc351e" d="M18 0 35 9 18 18 1 9Z" />
+            <path fill="#892113" d="M1 11 17 20V36L1 27Z" />
+            <path fill="#39241b" d="M35 11 19 20V36L35 27Z" />
+            <path fill="#fff9e8" d="m10 9 6-3v3l5-2v3l5-2-8 5z" />
+          </svg>
+          MusicboxMC</a
+        ><span class="edition">网页版</span>
+        <div class="links">
+          <button id="help">使用说明</button
+          ><a href="https://github.com/xingtuan416/MusicboxMC/releases/latest" target="_blank" rel="noopener"
+            >桌面版 ↗</a
+          >
+        </div>
+      </nav>
+    </header>
+    <main>
+      <div class="heading">
+        <div>
+          <h1>红石音乐工作台</h1>
+          <p>把 MIDI 转成 Minecraft Java 版的音符盒电路或命令播放器。</p>
+        </div>
+        <span class="privacy"
+          ><svg
+            width="15"
+            height="16"
+            viewBox="0 0 16 18"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            aria-hidden="true"
+          >
+            <rect x="2" y="8" width="12" height="9" rx="2" />
+            <path d="M4 8V5a4 4 0 0 1 8 0v3M8 11v3" /></svg
+          >文件仅在本机处理</span
+        >
+      </div>
+      <div class="work">
+        <aside class="panel">
+          <div class="row">
+            <h2>乐谱</h2>
+            <button class="link" id="demo">载入样曲</button>
+          </div>
+          <input hidden type="file" id="file" accept=".mid,.midi,audio/midi" />
+          <button id="pick">
+            <svg
+              width="26"
+              height="26"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              fill="none"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 16V3m-5 5 5-5 5 5M3 14v5a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5" />
+            </svg>
+            <strong>选择 MIDI 文件</strong><small>或拖入 .mid / .midi · 最多 5 MiB</small>
+          </button>
+          <div class="row source">
+            <strong id="source">红石序曲.mid</strong><span id="demoTag">样曲</span>
+          </div>
+          <p id="sourceMeta"></p>
+          <div class="row tracks">
+            <h2>音轨 <span id="selection"></span></h2>
+            <button class="link" id="all">全选</button>
+          </div>
+          <div id="trackList"></div>
+        </aside>
+        <div class="right">
+          <section class="player" aria-label="投影试听">
+            <div class="row">
+              <h2>投影试听</h2>
+              <span id="tempo"></span>
+            </div>
+            <div id="roll">
+              <canvas id="notes" aria-label="投影音符图，横轴为播放时间，纵轴为音高"></canvas
+              ><i id="cursor" hidden></i>
+            </div>
+            <div id="auditionPlayer" hidden>
+              <div class="transport">
+                <button id="btnAudition">播放</button>
+                <input
+                  aria-label="试听进度"
+                  type="range"
+                  id="auditionSeek"
+                  min="0"
+                  max="0"
+                  value="0"
+                  step="0.01"
+                />
+                <output for="auditionSeek" id="auditionTime">0:00 / 0:00</output>
+              </div>
+              <div class="row sound">
+                <label id="auditionPackOption"><input type="checkbox" id="auditionPack" />钢琴采样</label
+                ><span id="auditionHint" role="status"></span>
+              </div>
+            </div>
+            <p id="status" role="status">正在载入样曲…</p>
+          </section>
+          <section class="panel settings">
+            <div class="row">
+              <h2>生成设置</h2>
+              <button class="link" id="reset">恢复推荐</button>
+            </div>
+            <form id="options">
+              <div class="fields">
+                <label
+                  >播放方式<select id="backend">
+                    <option value="redstone">红石电路</option>
+                    <option value="command">命令方块</option>
+                  </select></label
+                >
+                <label
+                  >乐器方案<select id="mode">
+                    <option value="auto">智能推荐</option>
+                    <option value="extended">扩展竖琴音域</option>
+                    <option value="native">原版乐器</option>
+                  </select></label
+                >
+                <label id="layoutField"
+                  >和弦布局<select id="layout">
+                    <option value="conveyor">石顶铺粉</option>
+                    <option value="lateral">横向分支</option>
+                  </select></label
+                >
+                <label
+                  >移调（半音）<input id="shift" type="number" min="-48" max="48" value="0" step="1"
+                /></label>
+              </div>
+              <label id="autoWireField">
+                <input type="checkbox" id="autoWire" checked />
+                自动接线 · 一个按钮启动全部轨道
+              </label>
+              <details id="advanced">
+                <summary>更多设置</summary>
+                <div class="fields">
+                  <label id="mergeField"
+                    >轨道合并<select id="merge">
+                      <option value="auto">智能推荐</option>
+                      <option value="force">全曲一条主线</option>
+                      <option value="same">同乐器合并</option>
+                      <option value="off">各自独立</option>
+                    </select></label
+                  >
+                  <label
+                    >超域处理<select id="range">
+                      <option value="warn">按八度移回</option>
+                      <option value="clamp">取最近音高</option>
+                      <option value="drop">跳过超域音</option>
+                    </select></label
+                  >
+                  <label
+                    >基准 TPS<input id="tps" type="number" min="1" max="100" step="1" value="20"
+                  /></label>
+                  <label id="signField"
+                    >轨道注释<select id="signs">
+                      <option value="no">关闭</option>
+                      <option value="yes">加注释牌</option>
+                    </select></label
+                  >
+                </div>
+              </details>
+            </form>
+          </section>
+        </div>
+        <section class="panel export" id="export" hidden>
+          <div class="row ready">
+            <div>
+              <h2 id="readyTitle">投影已就绪</h2>
+              <p id="dimensions"></p>
+            </div>
+            <a class="primary" id="save" download>下载投影 <span>.litematic</span></a>
+          </div>
+          <p id="start"></p>
+          <div class="extras">
+            <span id="packInfo" hidden
+              ><a id="pack" download="musicboxmc-piano-pack-1.20.4.zip">下载钢琴资源包</a> · 放入
+              resourcepacks 后启用</span
+            >
+            <a id="score" download="redstone-overture.mid">下载样曲 MIDI</a>
+          </div>
+          <details id="report">
+            <summary id="reportTitle">查看检查结果</summary>
+            <ul id="issues"></ul>
+          </details>
+        </section>
+      </div>
+      <footer>
+        <span>需要 Minecraft Java 版和 Litematica。暂不支持基岩版。</span>
+        <a href="https://github.com/xingtuan416/MusicboxMC" rel="noopener" target="_blank">GitHub ↗</a>
+        <button id="credits">开源许可</button>
+      </footer>
+    </main>
+    <dialog id="instructions">
+      <div class="row">
+        <h2>如何播放投影</h2>
+        <button aria-label="关闭说明" autofocus>关闭</button>
+      </div>
+      <ol>
+        <li>
+          先播放《红石序曲》，也可以选择自己的
+          MIDI。试听会按生成的音高和节拍播放，游戏内的距离和区块加载会影响听感。
+        </li>
+        <li>
+          红石投影默认自动接线。一个按钮即可同时启动各路，无需合并轨道。想自己接线可取消勾选。长曲请预留空间并沿主线跟听。
+        </li>
+        <li>
+          下载 .litematic 文件，放进 Java 版游戏实例的 schematics 文件夹。用 Litematica
+          加载投影并实际建造或粘贴。手机可生成文件，之后传给运行 Java 版的设备。
+        </li>
+        <li>
+          在结果所示的相对坐标按下金块上的石质按钮。手动接线时，多个入口要在同一游戏刻通电。命令方块需要开启命令方块、保留方块实体数据并加载整个结构，按
+          Start / Restart 启动。
+        </li>
+        <li>
+          若勾选钢琴采样，请在游戏中启用同款资源包。切回原版乐器时记得关闭它。非默认 TPS
+          需要游戏支持调速和相应权限。
+        </li>
+      </ol>
+      <p>
+        网页版支持 MIDI 格式 0 和 1，最多 5 MiB、10 万音符、512 条音轨。遇到内存不足时，可分段或改用桌面版。
+      </p>
+    </dialog>
+    <dialog id="licenses">
+      <div class="row">
+        <h2>开源许可</h2>
+        <button aria-label="关闭许可">关闭</button>
+      </div>
+      <p>
+        MusicboxMC ·
+        <a href="https://github.com/xingtuan416/MusicboxMC/blob/main/LICENSE" target="_blank" rel="noopener"
+          >GPL-3.0-only</a
+        >
+        · <a id="downloadSource" download="MusicboxMC-web-source.tar.gz">下载本页源码</a>
+      </p>
+      <p>
+        解压后，用 Node.js 26 或更新版本在源码目录运行 npm ci 和 npm run build:web，打开 out/web/index.html。
+      </p>
+      <pre id="notices"></pre>
+    </dialog>
+    <script id="assets" type="application/json">
+      <!-- ASSETS -->
+    </script>
+    <script>
+      /* SCRIPT */
+    </script>
+  </body>
+</html>

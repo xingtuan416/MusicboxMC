@@ -1,3 +1,4 @@
+import type { StartWiring } from '../core/layout/startWiring';
 import type { BlockOverrides } from '../core/palette/blockTable';
 import type { InstrumentMode } from '../core/palette/assignment';
 import type { NoteBlockInstrument } from '../core/palette/instruments';
@@ -159,7 +160,10 @@ export interface SmartPlanResult {
   error?: string;
 }
 
-/** Options the renderer process may submit; only existing core capabilities, no new semantics. */
+/** Largest supported whole-song pitch shift, in either direction. */
+export const MAX_TRANSPOSE_SEMITONES = 48;
+
+/** Options the renderer process may submit for analysis and generation. */
 export interface GenerateOptions {
   baseTps?: number;
   dMax?: number;
@@ -179,6 +183,9 @@ export interface GenerateOptions {
    */
   extendedRange?: boolean;
   excludeTracks?: number[];
+  /** Whole-song semitone shift for pitched tracks. */
+  transposeSemitones?: number;
+  /** Additional shifts for individual tracks, in whole octaves. */
   transpose?: Record<number, number>;
   /** Block selection overrides (per track / pitch region) */
   blocks?: BlockOverrides;
@@ -188,6 +195,8 @@ export interface GenerateOptions {
   forceMergeSameInstrument?: boolean;
   /** Let the main process choose instrument mode, merge mode and resource-pack advice. */
   smartSelection?: boolean;
+  /** Allow the web controls to recommend instrument mode independently of lane merging. */
+  autoInstrument?: boolean;
   /** User-selected lead track; overrides the automatic prominence recommendation. */
   leadTrackIndex?: number;
   /** Fold sparse tracks onto lanes that already exist instead of giving each its own. */
@@ -209,6 +218,8 @@ export interface GenerateOptions {
    * guess. Turning it off exports the bare circuit.
    */
   annotateLanes?: boolean;
+  /** Add a synchronised start button to redstone schematics. Default on. */
+  autoWire?: boolean;
   /**
    * Let a lane whose first note is far away borrow power from the neighbouring lane
    * instead of building its own head; defaults to on.
@@ -304,6 +315,12 @@ export interface SongSummary {
   layoutErrorMs: number;
 }
 
+/** Pitch-fit counts indexed by shift plus limit, before the out-of-range policy runs. */
+export interface TransposePreview {
+  limit: number;
+  tracks: Record<number, Record<InstrumentMode, number[]>>;
+}
+
 export interface AnalyzeResult {
   path: string;
   /** File revision used by the desktop so track indices stay bound to the imported MIDI. */
@@ -311,10 +328,21 @@ export interface AnalyzeResult {
   file: string;
   song: SongSummary;
   tracks: TrackSummary[];
+  /** Import-only pitch counts for instant configuration feedback. */
+  transposePreview?: TransposePreview;
   /** Recommended lead track over all non-empty tracks, before the user excludes any. */
   recommendedLeadTrackIndex: number | null;
   recommendedLeadBasis: LeadBasis | null;
   tempoSegments: Array<{ ticks: number; timeSec: number; bpm: number }>;
+}
+
+/** Game tick, note-block instrument and playback rate, ordered by trigger time. */
+export type AuditionNote = [tick: number, instrument: NoteBlockInstrument, rate: number];
+
+/** Retained output notes at the checked playback tempo. */
+export interface AuditionData {
+  tps: number;
+  notes: AuditionNote[];
 }
 
 export interface GenerateResult extends AnalyzeResult {
@@ -331,7 +359,7 @@ export interface GenerateResult extends AnalyzeResult {
   playbackMode?: 'redstone' | 'command';
   /** Command-mode controls, score namespace and execution budgets. */
   commandPlayback?: CommandPlaybackInfo;
-  /** Notes outside the selected palette's range that the frontend must report */
+  /** Residual notes shifted or dropped after whole-track octave fitting, including silent shifts. */
   outOfRangeNotes: number;
   /** MIDI span the selected palette can sound, so the interface can name it. */
   pitchRange?: { low: number; high: number };
@@ -355,8 +383,7 @@ export interface GenerateResult extends AnalyzeResult {
   /**
    * How many notes the out-of-range policy moved, and the largest move in semitones.
    *
-   * Separate from `outOfRangeNotes`, which counts warnings: the `octave` policy is
-   * deliberately silent, so a song whose notes were all shifted reported zero.
+   * Dropped notes count towards outOfRangeNotes but have no shift.
    */
   rangeShift: { notes: number; maxSemitones: number };
   /** What each source track became after mode selection and detection. */
@@ -373,7 +400,9 @@ export interface GenerateResult extends AnalyzeResult {
   laneAnnotation?: LaneAnnotationInfo;
   /** Lanes that borrow power from their neighbour, absent when none do. */
   laneRide?: LaneRideInfo;
-  /** External power points for the independent redstone heads, relative to the schematic. */
+  /** Physical button and the independent heads it drives. Absent for manual and command mode. */
+  startWiring?: StartWiring;
+  /** User-facing inputs: the button, or all independent heads in manual mode. */
   startInputs?: Array<{ x: number; y: number; z: number }>;
   /** True when surviving notes use a non-harp slot of the extended piano palette. */
   resourcePackRecommended?: boolean;
@@ -381,6 +410,8 @@ export interface GenerateResult extends AnalyzeResult {
   mergedAllTracks?: boolean;
   regions: RegionSummary[];
   preview: PreviewData;
+  /** Notes that would sound when the checked projection is powered correctly. */
+  audition?: AuditionData;
   /** Layout-space start and center row of each redstone lane. */
   previewLanes?: Array<{ trackIndex: number; sourceIndices: number[]; x: number; z: number }>;
 }

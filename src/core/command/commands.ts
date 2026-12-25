@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import type { Voice } from './schedule';
 
 /**
@@ -23,7 +22,8 @@ const COMMAND_CHUNK_BUDGET_BYTES = 24000;
 
 /** Each compiled player owns its own score and storage, including identical exports. */
 export function scoreboardNamespace(): string {
-  return 'mb' + randomBytes(6).toString('hex');
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return 'mb' + Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export function storageKey(objective: string): string {

@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>把 MIDI 文件变成 Minecraft 红石音乐投影。</strong><br />
+  <strong>把 MIDI 做成 Minecraft 里用音符盒演奏的红石音乐机。</strong><br />
   导入乐曲 → 点击生成 → 粘贴 <code>.litematic</code> → 接通红石，开始演奏。
 </p>
 
@@ -20,27 +20,29 @@
 </p>
 
 <p align="center">
-  官网：<a href="https://xingtuan.dpdns.org/">xingtuan.dpdns.org</a>
+  <a href="https://xingtuan.dpdns.org/app/"><strong>在线制作 · 试听样曲</strong></a>　·　<a href="https://github.com/xingtuan416/MusicboxMC/releases/latest">下载 Windows 版</a>　·　<a href="https://xingtuan.dpdns.org/">xingtuan.dpdns.org</a>
 </p>
+
+打开[网页版](https://xingtuan.dpdns.org/app/)就能试听《红石序曲》，也可以导入自己的 MIDI。选好音轨，下载投影。乐谱只在本机处理。手机浏览器可以制作文件，播放需要 **Minecraft Java 版和 Litematica**，暂不支持基岩版。
+
+[网页使用、接线与部署](docs/web.md) · [样曲 MIDI](test/fixtures/redstone-overture.mid) · [当前状态](docs/status.md)
 
 ![MusicboxMC 界面](docs/images/interface.png)
 
 MusicboxMC 读取 MIDI 文件，编译成红石电路，再写成 Litematica 的 `.litematic`
 投影。粘贴到世界里，在起点接上红石信号，乐曲就会演奏。
 
-难点从来不是"把音符盒摆出来"，而是**时序**。生成器把每个音符量化到红石刻网格，
-算出承担组间间隔的中继器档位，再用红石线补齐各轨位置——红石线不产生延迟，所以
-补齐不改变任何一个音的触发时刻。这样多条音轨才能在长曲中始终对齐，而不是越走越散。
+生成器把音符对齐到红石刻网格，用中继器安排间隔，用红石粉补齐各轨位置。直连红石粉在布局模型中不增加延迟。
 
 ## 下载
 
 Windows x64。两个文件任选其一，均来自
 [最新发布](https://github.com/xingtuan416/MusicboxMC/releases/latest)。
 
-| 文件                                     | 说明                                                            |
-| ---------------------------------------- | --------------------------------------------------------------- |
-| `MusicboxMC-Setup-<version>-win-x64.exe` | 安装包。可选安装目录，创建开始菜单与桌面快捷方式。              |
-| `MusicboxMC-<version>-win-x64.zip`       | 便携版。解压后直接运行 `MusicboxMC.exe`，不在目录外写任何东西。 |
+| 文件                                     | 说明                                                                        |
+| ---------------------------------------- | --------------------------------------------------------------------------- |
+| `MusicboxMC-Setup-<version>-win-x64.exe` | 安装包。可选安装目录，创建开始菜单与桌面快捷方式。                          |
+| `MusicboxMC-<version>-win-x64.zip`       | 便携版。解压后直接运行 `MusicboxMC.exe`，偏好设置仍保存在系统用户数据目录。 |
 
 `<version>` 是最新发布版本；实际文件名以 Releases 页面为准。
 
@@ -52,6 +54,10 @@ Windows x64。两个文件任选其一，均来自
 
 ## 快速上手
 
+**网页**　点击[在线制作](https://xingtuan.dpdns.org/app/) → 播放 → 下载投影。查看结果区的相对坐标，粘贴出真实方块后启动。带「自动接线」的构建默认生成一个按钮，在金块上按一下即可。关闭后按各入口坐标手动接线。
+
+**Windows v0.5.0**　可以导入自己的 MIDI，也可以用内置样曲直接检查与试听。支持旋律移调，鼓组音高保持不变。
+
 1. **导入。** 打开程序，选择 `.mid` / `.midi` 文件。曲名、BPM、拍号、音轨与音符数会立即显示。
 2. **调整。** 配置页可选乐器模式、红石布局，并设定同时发声的容量和音域处理方式。
 3. **检查，再生成。** 直接打开**检查结果**页查看告警和红石布线。预览中的 X、Z 与投影坐标一致。
@@ -60,13 +66,16 @@ Windows x64。两个文件任选其一，均来自
 
    ![红石布线](docs/images/preview.png)
 
-4. **粘贴。** 把 `.litematic` 放进 `.minecraft/schematics/`，在游戏里用 Litematica
-   加载并放置。红石模式请按完成页的坐标接线，由同一个按钮在同一游戏刻给所有独立供电点送电。
+4. **放置并播放。** 把 `.litematic` 放进 `.minecraft/schematics/`，在游戏里按 `M` 打开 Litematica 加载并放置。
+   手动接线时，按完成页坐标给所有独立供电点同刻送电。命令方块模式在开启命令方块的世界中按 Start / Restart。
+   若更改了基准 TPS，执行完成页显示的 `/tick rate` 命令以原速播放。
 
 生成之后如果有什么需要留意的，**检查结果**页会逐条列出。每条能定位的警告都带一个
 **在红石布线里定位**按钮，点一下就会跳到红石布线里对应的那一格并把它圈出来，不用自己去找。
 
 ## 核心特性
+
+**自动接线与同步推进。** 网页「生成设置」和桌面「红石布局」均默认开启自动接线。多轨共用一个石质按钮，启动线路对齐各路延迟，无需强制合并。完成页显示按钮坐标，关闭后保留各入口坐标。长休止段的布线跟随各轨道的共同进度。启动和播放时请保持相关区块加载。命令方块沿用原有的启动方式。
 
 **红石布局可选。** 配置页可以选择「横向分支」或「石顶铺粉」（默认）。
 横向分支把和弦放在同一列，适合沿线跟听密集曲段。石顶铺粉让大和弦共用一个末级中继器，
@@ -129,19 +138,7 @@ bass/guitar/flute/bell 也会被换成钢琴。
 
 ## 与 Note Block Studio 的区别
 
-这是两个用途不同的工具，值得说清楚你要的是哪一个。
-
-|          | MusicboxMC                 | Note Block Studio               |
-| -------- | -------------------------- | ------------------------------- |
-| 定位     | 把 MIDI 转成投影           | 编写与编辑音符盒音乐            |
-| 输入     | `.mid` / `.midi`           | 自己的 `.nbs` 工程，或导入 MIDI |
-| 输出     | `.litematic`，可直接粘贴   | `.nbs`，再经其它工具导出        |
-| 修改结果 | 不支持；改 MIDI 后重新生成 | 完整的钢琴卷帘编辑器            |
-| 试听     | 没有，到游戏里听           | 内置                            |
-| 成熟度   | 新                         | 多年沉淀，社区庞大              |
-
-如果你想编曲、逐音调整，或者想在搭建之前先听效果，用 Note Block Studio。
-如果你手上已经有 MIDI、只想要电路，这个工具省掉编曲那一步。
+MusicboxMC 从现成的 MIDI 自动生成多轨对齐的红石电路，直接导出 `.litematic`。Note Block Studio 面向音符盒编曲，有逐音编辑和项目管理，也支持直接导出数据包和结构。 [OpenNBS 功能](https://noteblock.studio/features) · [OpenNBS 发布说明](https://github.com/OpenNBS/NoteBlockStudio/releases)
 
 ## 从源码构建
 
@@ -152,6 +149,7 @@ git clone https://github.com/xingtuan416/MusicboxMC.git
 cd MusicboxMC
 npm ci
 npm test
+npm run build:web  # 单文件网页版，打开 out/web/index.html
 npm start          # 先用 tsc 编译，然后启动 Electron
 ```
 
@@ -162,25 +160,16 @@ npm run dist       # NSIS 安装包 + 便携 zip，输出到 release/
 npm run dist:dir   # 只出免安装目录，用于快速验证
 ```
 
-其余检查为 `npm run lint`、`npm run typecheck`、`npm run build`；这三项加 `npm test`
-就是 CI 全部会跑的内容。
+`npm run check` 覆盖格式、lint、类型、测试与桌面构建。CI 还运行网页构建、Java 投影校验、钢琴资源包校验和 Windows 打包。网页另用 `npm run verify:web` 验证，需 Edge 与 JDK。
 
 `src/core/` 下是纯逻辑引擎，不依赖 Electron 也不依赖 DOM，因此可以直接在 Node 里运行
 和测试。布局、时序、NBT 与 litematic 代码都在那里，想改电路生成方式的话从这里读起。
 
-## 游戏内使用方法
-
-1. 点击 **选择 MIDI 文件** 导入乐曲。
-2. 在右侧控制面板调整参数（多数情况保持默认即可）。
-3. 检查投影后点击 **生成投影**，并在系统「另存为」中确认保存位置。
-4. 把生成的文件放进 `.minecraft/schematics/`。
-5. 安装 Litematica 并进入游戏，按 `M` 打开菜单加载投影并放置。
-6. 红石模式按完成页的坐标给所有独立供电点同时送电。命令模式在开启命令方块的世界中按 Start / Restart。
-7. 若更改了基准 TPS，执行完成页显示的 `/tick rate` 命令以原速播放。
-
 ## 文档
 
 - [文档索引](docs/README.md) —— 全部设计文档的入口
+- [体验评估、评论需求和推广计划](docs/optimization-report.md) · [网页版](docs/web.md)
+- [产品与推广目标](docs/product-goals.md) · [当前项目状态](docs/status.md)
 - [架构](docs/architecture.md) —— 分层、数据流、该改哪里
 - [红石模型](docs/redstone-model.md) —— 拓扑、时序、对齐，以及**故意不做**的仿真
 - [命令方块播放](docs/command-playback.md) —— 时刻表、命令链、预算与游戏内要求

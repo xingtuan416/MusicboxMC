@@ -42,6 +42,8 @@ const state = {
   previewFocus: null,
   /** 'extended' keeps the five-slot piano range; 'native' follows every MIDI instrument. */
   instrumentMode: 'extended',
+  transposeSemitones: 0,
+  transposePreview: null,
   dMax: 14,
   redstoneLayout: 'conveyor',
   outOfRange: 'warn',
@@ -56,6 +58,7 @@ const state = {
   centerLead: true,
   /** Write lane signs into the schematic so the player can tell which lane is the lead. */
   annotateLanes: true,
+  autoWire: true,
   laneRide: true,
   author: 'MusicboxMC',
   commandBudget: 65536,

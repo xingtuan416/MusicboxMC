@@ -20,14 +20,14 @@
 </p>
 
 <p align="center">
-  Website: <a href="https://xingtuan.dpdns.org/">xingtuan.dpdns.org</a> (Chinese)
+  <a href="https://xingtuan.dpdns.org/app/"><strong>Try the web app</strong></a> · <a href="https://xingtuan.dpdns.org/">xingtuan.dpdns.org</a> (Chinese)
 </p>
 
 ![The MusicboxMC interface](images/interface.png)
 
 MusicboxMC reads a MIDI file, compiles it into a redstone circuit, and writes that
-circuit as a Litematica `.litematic` schematic. Paste it into a world, apply
-redstone power to every independent input on the same game tick to start playback.
+circuit as a Litematica `.litematic` schematic. In builds with automatic wiring, paste the structure and press the stone
+button on the gold block. With manual wiring, power all independent inputs on the same game tick.
 
 The hard part is not placing note blocks, it is timing. The generator quantises
 every note onto the redstone tick grid, works out the repeater delays that carry
@@ -35,15 +35,21 @@ the gap between groups, and pads tracks with redstone dust — which adds no del
 so that independent tracks stay aligned instead of drifting apart over the length
 of a song.
 
+## Try it online
+
+[Open MusicboxMC in your browser](https://xingtuan.dpdns.org/app/). Play the built-in 95-note example or choose a MIDI file. Select tracks and download the resulting schematic. Processing runs locally. A phone can create the file. Playback requires Minecraft Java Edition and Litematica. Bedrock output is unavailable. [Sample MIDI](../test/fixtures/redstone-overture.mid) · [Web instructions in Chinese](web.md)
+
+Windows v0.5.0 includes a demo, transposition, pre-export audition and automatic wiring. Use the stone button on the gold block to start playback. Keep the playing area loaded.
+
 ## Download
 
 Windows x64. Grab either file from the
 [latest release](https://github.com/xingtuan416/MusicboxMC/releases/latest).
 
-| File                                     | What it is                                                                   |
-| ---------------------------------------- | ---------------------------------------------------------------------------- |
-| `MusicboxMC-Setup-<version>-win-x64.exe` | Installer. Choose a directory, get Start menu and desktop shortcuts.         |
-| `MusicboxMC-<version>-win-x64.zip`       | Portable. Unzip and run `MusicboxMC.exe`; writes nothing outside its folder. |
+| File                                     | What it is                                                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `MusicboxMC-Setup-<version>-win-x64.exe` | Installer. Choose a directory, get Start menu and desktop shortcuts.            |
+| `MusicboxMC-<version>-win-x64.zip`       | Unzip and run `MusicboxMC.exe`. Preferences use the system user data directory. |
 
 `<version>` is the latest release; the exact filenames are on the Releases page.
 
@@ -73,7 +79,7 @@ what it generates.
    ![The redstone wiring view](images/preview.png)
 
 4. **Paste.** Put the `.litematic` in `.minecraft/schematics/`, load it with
-   Litematica in game and use the result screen’s coordinates to connect all independent redstone inputs to the same button. Apply power to all of them on the same game tick. For command playback, enable command blocks and press Start / Restart.
+   Litematica in game and follow the start instructions on the result screen. Toggle automatic wiring under Redstone Layout when you need manual inputs. For command playback, enable command blocks and press Start / Restart.
    If you changed the base TPS, run the `/tick rate` command shown on the result screen to keep the original tempo.
 
 If anything needs attention afterwards, the **check results** step lists it. Every
@@ -161,20 +167,7 @@ for direct download. The `v0.4.5` release asset still uses the old sound mapping
 
 ## How this compares to Note Block Studio
 
-Different tools, and it is worth being clear about which one you want.
-
-|                    | MusicboxMC                           | Note Block Studio                        |
-| ------------------ | ------------------------------------ | ---------------------------------------- |
-| Purpose            | Convert a MIDI file into a schematic | Write and edit note block music          |
-| Input              | `.mid` / `.midi`                     | Its own `.nbs` project, or a MIDI import |
-| Output             | `.litematic`, ready to paste         | `.nbs`, exported through other tooling   |
-| Editing the result | None; change the MIDI and regenerate | A full piano-roll editor                 |
-| Audio preview      | None; you check it in game           | Built in                                 |
-| Maturity           | New                                  | Years of use and a large community       |
-
-If you want to arrange, adjust individual notes, or hear it before you build it, use
-Note Block Studio. If you already have a MIDI and want the circuit, this skips the
-arranging step.
+MusicboxMC arranges a MIDI file into a synchronized redstone circuit and exports it as `.litematic`. Note Block Studio is an editor for composing and adjusting note block music, with direct exports for data packs and structures. [OpenNBS features](https://noteblock.studio/features) · [OpenNBS release notes](https://github.com/OpenNBS/NoteBlockStudio/releases)
 
 ## Building from source
 
@@ -195,8 +188,7 @@ npm run dist       # NSIS installer plus a portable zip, into release/
 npm run dist:dir   # unpacked directory only, much faster for testing
 ```
 
-The other checks are `npm run lint`, `npm run typecheck` and `npm run build`. Those
-three plus `npm test` are what CI runs.
+`npm run check` runs formatting checks, lint, type checking, tests and the desktop build. CI also builds the web app and verifies Java compatibility, the resource pack and Windows packaging. Build the standalone page with `npm run build:web` and open `out/web/index.html`. Run `npm run verify:web` with Edge and a JDK for offline browser checks.
 
 The engine under `src/core/` is pure logic with no Electron or DOM dependency, so it
 runs and is tested in plain Node. That is where the layout, timing, NBT and litematic

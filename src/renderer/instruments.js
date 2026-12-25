@@ -55,4 +55,13 @@ function instrumentRange(id) {
   return INSTRUMENT_RANGES[id] ?? null;
 }
 
+/** The MIDI library supplies a piano name even when the file has no program change. */
+export function trackDisplayName(track) {
+  const name = track.name?.trim();
+  const declared = track.program === undefined ? '' : track.instrument;
+  const kind = track.percussion ? [declared, '打击乐'].filter(Boolean).join(' · ') : declared;
+  if (name) return kind ? `${name}（${kind}）` : name;
+  return kind || instrumentName(track.detectedInstrument) || '未命名';
+}
+
 export { INSTRUMENT_NAMES, INSTRUMENT_RANGES, instrumentName, instrumentRange };

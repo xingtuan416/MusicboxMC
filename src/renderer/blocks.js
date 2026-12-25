@@ -63,7 +63,7 @@ function displayBlockName(block) {
     'minecraft:oak_planks': '木板 · 贝斯',
     'minecraft:white_wool': '羊毛 · 吉他',
     'minecraft:clay': '黏土 · 长笛',
-    'minecraft:gold_block': '金块 · 铃铛 / 主轨牌',
+    'minecraft:gold_block': '金块 · 铃铛 / 主轨牌 / 启动按钮',
     'minecraft:copper_block': '铜块',
     'minecraft:oak_wall_sign': '橡木墙上告示牌',
     'minecraft:oak_sign': '橡木告示牌',
