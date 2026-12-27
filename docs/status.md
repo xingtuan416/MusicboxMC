@@ -4,37 +4,37 @@
 
 ## 一句话
 
-`0.5.1` 发布候选已完成全量检查、Windows 打包和离线网页验收，待推送与发布。
+`0.5.1` 已提交、发布并部署，桌面安装版、便携版和离线网页版可用。
 
 ## 位置
 
-| 项目       | 当前值                                                                                                                                             |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 公布版本   | [v0.5.0](https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.0)，标签指向 `662033c`，附 Windows x64 安装版、便携版、离线网页版和钢琴资源包 |
-| 线上官网   | [xingtuan.dpdns.org/app/](https://xingtuan.dpdns.org/app/) 已同步 `0.5.0`（源站 SHA-256 `dff9f202...`，704,634 字节）                              |
-| 开发分支   | 本地与 GitHub 默认分支均为 `main`                                                                                                                  |
-| 本地工作区 | 以 `db7d0ee` 为基线，编辑器改动未提交、未部署                                                                                                      |
-| 保留引用   | 备份分支 `backup/before-ui-integration` 与标签 `backup-before-ui-integration` 均指向 `89b5575`，同时保留发布标签 `v0.1.0`                          |
+| 项目       | 当前值                                                                                                                                                                                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 公布版本   | [v0.5.1](https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.1)，标签指向 `bd075cb`，附 Windows x64 安装版、便携版、离线网页版、校验和与钢琴资源包                                                                                   |
+| 线上官网   | [xingtuan.dpdns.org/app/](https://xingtuan.dpdns.org/app/) 已同步 `0.5.1`（文件 SHA-256 `59e0f41612744afef5707f2050f3142c9d1d71e1e56aa4bab376e9bf5f5f8a2e`，1,118,957 字节；备份 `/var/backups/musicboxmc-web/app-20261227T075815Z-wfVZxb`） |
+| 开发分支   | 本地与 GitHub 默认分支均为 `main`                                                                                                                                                                                                            |
+| 本地工作区 | 提交 `bd075cb`，与 `origin/main` 同步                                                                                                                                                                                                        |
+| 保留引用   | 备份分支 `backup/before-ui-integration` 与标签 `backup-before-ui-integration` 均指向 `89b5575`，同时保留发布标签 `v0.1.0`                                                                                                                    |
 
 ## 质量闸门
 
-| 检查                                                   | 最近一次实测                                                                                                                                                                              |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                                             | 2026-12-27，75 个测试文件、608 条测试全部通过，覆盖拖动、档位、画线、保存重开与应用设置保护。                                                                                             |
-| `npm run lint`                                         | 2026-12-27，全仓通过，0 errors、0 warnings。                                                                                                                                              |
-| `npm run typecheck`                                    | 2026-12-27，源码和测试通过。                                                                                                                                                              |
-| `npm run build`                                        | 2026-12-27，0.5.1 Electron 45.3.2 Windows 构建通过。                                                                                                                                      |
-| `npm run format:check`                                 | 2026-12-27，全仓 Prettier 检查通过。                                                                                                                                                      |
-| `npm run smoke -- test/fixtures/happy-birthday-16.mid` | 2026-12-27，0.5.1 打包 EXE 与默认沙箱通过，16 音轨导入、IPC、样曲快速导出及 Java 校验通过。                                                                                               |
-| `npm run verify:ui`                                    | 2026-12-26，全流程通过，覆盖自动接线完成页提示、手动移调、试听与导出，无控制台报错、无溢出。                                                                                              |
-| `npm run verify:litematic`                             | 2026-12-26，Java 校验器通过。                                                                                                                                                             |
-| `npm run resourcepack:check`                           | 2026-12-26，包格式 22，五个音符盒声音映射通过。                                                                                                                                           |
-| `npm run verify:about`                                 | 2026-12-27，真实 Electron 图标、版本、作者、许可证及弹窗关闭布局通过。                                                                                                                    |
-| Windows 成品                                           | 0.5.1 安装版与便携版已生成至 `out/publish-v0.5.1/`。打包 EXE SHA-256 与 Electron 原版一致。待发布。                                                                                       |
-| `npm run build:web`                                    | 2026-12-27，0.5.1 单页网页构建通过，1,118,957 字节。                                                                                                                                      |
-| `npm run verify:web`                                   | 2026-12-27，离线 Edge 样曲、MIDI 和资源包下载、Java 投影校验、空白 1 档、工程重开及 390px 验证通过。                                                                                      |
-| `npm run deploy:web`                                   | 等待本次 `0.5.1` 发布后执行，脚本会先运行最新 `verify:web`。                                                                                                                              |
-| CI                                                     | 发布提交 `662033c` 的 [main](https://github.com/xingtuan416/MusicboxMC/actions/runs/51817872375) 与 [v0.5.0](https://github.com/xingtuan416/MusicboxMC/actions/runs/51817885700) 均通过。 |
+| 检查                                                                                                                       | 最近一次实测                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `npm test`                                                                                                                 | 2026-12-27，75 个测试文件、608 条测试全部通过，覆盖拖动、档位、画线、保存重开与应用设置保护。                   |
+| `npm run lint`                                                                                                             | 2026-12-27，全仓通过，0 errors、0 warnings。                                                                    |
+| `npm run typecheck`                                                                                                        | 2026-12-27，源码和测试通过。                                                                                    |
+| `npm run build`                                                                                                            | 2026-12-27，0.5.1 Electron 45.3.2 Windows 构建通过。                                                            |
+| `npm run format:check`                                                                                                     | 2026-12-27，全仓 Prettier 检查通过。                                                                            |
+| `MUSICBOXMC_SMOKE_EXE=out/publish-v0.5.1/win-unpacked/MusicboxMC.exe npm run smoke -- test/fixtures/happy-birthday-16.mid` | 2026-12-27，0.5.1 打包 EXE 与默认沙箱通过，16 音轨导入、IPC、样曲快速导出及 Java 校验通过。                     |
+| `npm run verify:ui`                                                                                                        | 2026-12-26，全流程通过，覆盖自动接线完成页提示、手动移调、试听与导出，无控制台报错、无溢出。                    |
+| `npm run verify:litematic`                                                                                                 | 2026-12-26，Java 校验器通过。                                                                                   |
+| `npm run resourcepack:check`                                                                                               | 2026-12-26，包格式 22，五个音符盒声音映射通过。                                                                 |
+| `npm run verify:about`                                                                                                     | 2026-12-27，真实 Electron 图标、版本、作者、许可证及弹窗关闭布局通过。                                          |
+| Windows 成品                                                                                                               | 0.5.1 安装版、便携版、离线网页版和 SHA256SUMS 已上传至 GitHub Release。打包 EXE 与 Electron 原版 SHA-256 一致。 |
+| `npm run build:web`                                                                                                        | 2026-12-27，0.5.1 单页网页构建通过，1,118,957 字节。                                                            |
+| `npm run verify:web`                                                                                                       | 2026-12-27，离线 Edge 样曲、MIDI 和资源包下载、Java 投影校验、空白 1 档、工程重开及 390px 验证通过。            |
+| `npm run deploy:web`                                                                                                       | 2026-12-27，完整 `verify:web` 通过后已部署。源站 SHA-256 `59e0f416...`，公网 HTTPS 返回 HTTP 200。              |
+| CI                                                                                                                         | 发布提交 `bd075cb` 的主分支 CI 已通过。                                                                         |
 
 ## 已完成
 
