@@ -1,1401 +1,941 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>MusicboxMC</title>
-    <!-- Without an explicit icon Chromium asks for /favicon.ico, which the app:// handler
-         refuses; the title bar already shows this same file. -->
+    <meta
+      name="description"
+      content="从 MIDI 或空白乐谱创作 Minecraft 红石音乐。编辑音符盒，试听并导出 Litematica 投影。"
+    />
+    <meta name="theme-color" content="#fafaf8" />
     <link rel="icon" href="./icon.png" type="image/png" />
     <link rel="stylesheet" href="styles.css" />
+    <!-- WEB_HEADERS -->
   </head>
-  <body>
-    <!-- Background wash. -->
-    <div class="ambient-layer" aria-hidden="true">
-      <div class="orb orb-1"></div>
-      <div class="orb orb-2"></div>
-      <div class="orb orb-3"></div>
-    </div>
-
-    <!-- Toast. -->
-    <div id="statusToast" class="status-toast" role="status"></div>
-
-    <!-- Frameless application shell. -->
-    <div class="electron-window">
-      <!-- Title bar, with the window controls at its right. -->
-      <header class="window-titlebar">
-        <div class="titlebar-left">
-          <div class="brand-mark">
-            <img class="brand-icon" src="./icon.png" alt="" />
-            <span>MusicboxMC</span>
-          </div>
-          <button type="button" id="btnPrevStep" class="nav-back-pill is-hidden" disabled>
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2.2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-            <span>返回</span>
-          </button>
-        </div>
-
-        <!-- Step indicator. -->
-        <nav class="titlebar-center" aria-label="步骤进度">
-          <button type="button" class="step-node current" data-target="1" title="1. 开始"></button>
-          <button type="button" class="step-node" data-target="2" title="2. 导入"></button>
-          <button type="button" class="step-node" data-target="3" title="3. 选轨"></button>
-          <button type="button" class="step-node" data-target="4" title="4. 配置"></button>
-          <button type="button" class="step-node" data-target="5" title="5. 位置"></button>
-          <button type="button" class="step-node" data-target="6" title="6. 检查"></button>
-          <button type="button" class="step-node" data-target="7" title="7. 进度"></button>
-          <button type="button" class="step-node" data-target="8" title="8. 完成"></button>
-        </nav>
-
-        <!-- Window controls. -->
-        <div class="titlebar-controls">
-          <button type="button" class="nav-back-pill scroll-hint" id="scrollHint" hidden>前往底部 ↓</button>
-          <button type="button" id="btnOpenSettings" class="win-btn" title="设置" aria-label="打开设置">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.9"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <circle cx="12" cy="12" r="3"></circle>
-              <path
-                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-              ></path>
-            </svg>
-          </button>
-
-          <span class="win-divider"></span>
-
-          <button type="button" id="btnWinMin" class="win-btn" title="最小化" aria-label="最小化窗口">
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-            >
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-          </button>
-
-          <button type="button" id="btnWinMax" class="win-btn" title="全屏 / 最大化" aria-label="切换全屏">
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linejoin="round"
-            >
-              <rect x="4" y="4" width="16" height="16" rx="2" />
-            </svg>
-          </button>
-
-          <button type="button" id="btnWinClose" class="win-btn win-close" title="关闭" aria-label="关闭窗口">
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
-      </header>
-
-      <!-- One step per screen. -->
-      <main class="workspace-viewport">
-        <!-- ====================================================================
-           Step 1: landing screen (subtitle + prominent title + start button)
-           ==================================================================== -->
-        <section id="step-1" class="screen-step active">
-          <div class="hero-minimal">
-            <p class="hero-subtitle">生成属于你的红石音乐</p>
-            <h1 class="hero-title">MusicboxMC</h1>
-            <div class="hero-cta-wrap">
-              <button type="button" class="btn-obsidian" data-goto="2">
-                <span>开始制作</span>
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                >
-                  <path d="M5 12h14" />
-                  <path d="m12 5 7 7-7 7" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <!-- ====================================================================
-           Step 2: import MIDI
-           ==================================================================== -->
-        <section id="step-2" class="screen-step" inert>
-          <div class="step-inner">
-            <div class="step-head">
-              <span class="step-index tnum">STEP 02 / 08</span>
-              <h2 class="step-h1">导入 MIDI</h2>
-              <p class="step-sub">选择一份 MIDI 乐谱，或用内置样曲体验选轨、试听和生成投影。</p>
-            </div>
-
-            <input id="realFileInput" type="file" accept=".mid,.midi" style="display: none" />
-
-            <!-- Nothing chosen yet. -->
-            <div
-              id="importEmpty"
-              class="drop-area"
-              role="button"
-              tabindex="0"
-              aria-label="选择 MIDI 文件"
-              style="display: none"
-            >
-              <svg
-                width="32"
-                height="32"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="var(--accent)"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                <polyline points="17 8 12 3 7 8" />
-                <line x1="12" y1="3" x2="12" y2="15" />
-              </svg>
-              <div class="drop-title">点击选择或拖入 .mid / .midi 文件</div>
-              <div class="drop-hint">
-                <span>建议使用原始乐谱，音频转出的 MIDI 可能有错音</span>
-                <button
-                  type="button"
-                  class="help-dot"
-                  id="btnHelpMidi"
-                  aria-label="什么样的文件可以导入"
-                  aria-expanded="false"
-                >
-                  ?
-                </button>
-                <div class="help-pop" id="helpMidi" hidden>
-                  <p>MIDI 记录每个音的音高、时间和力度。生成时，软件会把音符对齐到游戏能播放的时间点。</p>
-                  <p>MP3、WAV 等音频需要先转成 MIDI。转换工具可能识别错节拍和音高，建议先在检查页试听。</p>
-                  <p>标准 MIDI 有两种排法（Format 0 单轨、Format 1 多轨），两种都能导入。</p>
-                </div>
-              </div>
-            </div>
-
-            <!-- Parsing. -->
-            <div id="importLoading" class="state-box" style="display: none">
-              <div style="font-size: 18px; font-weight: 700">正在读取乐谱…</div>
-              <div style="font-size: 14px; color: var(--ink-secondary)">检查文件格式并统计音轨与音符</div>
-            </div>
-
-            <!-- Failure. -->
-            <div id="importError" class="state-box error-box" style="display: none">
-              <div id="importErrHeading" style="font-size: 18px; font-weight: 700; color: var(--danger)">
-                文件读不了
-              </div>
-              <div id="importErrDetail" style="font-size: 14px; color: var(--ink-secondary)"></div>
-              <details class="error-tech">
-                <summary>技术细节</summary>
-                <pre id="importErrTech"></pre>
-              </details>
-              <div>
-                <button
-                  type="button"
-                  class="btn-glass"
-                  id="btnResetImport"
-                  style="height: 42px; padding: 0 18px"
-                >
-                  重新选择
-                </button>
-              </div>
-            </div>
-
-            <!-- Loaded. -->
-            <div id="importLoaded" class="state-box">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 14px">
-                <div style="min-width: 0">
-                  <div id="midiFileTitle" style="font-size: 20px; font-weight: 800">C418 - Sweden.mid</div>
-                  <div id="midiFileSub" style="font-size: 13px; color: var(--ink-secondary); margin-top: 2px">
-                    校验通过
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  class="btn-glass"
-                  id="btnChangeFile"
-                  style="height: 40px; padding: 0 16px; font-size: 13px"
-                >
-                  更换文件
-                </button>
-              </div>
-              <div class="grid-4">
-                <div class="stat-card">
-                  <span class="stat-k">时长</span>
-                  <span id="valDuration" class="stat-v tnum">03:24</span>
-                </div>
-                <div class="stat-card">
-                  <span class="stat-k">拍速</span>
-                  <span id="valBpm" class="stat-v tnum">120 BPM</span>
-                </div>
-                <div class="stat-card">
-                  <span class="stat-k">音轨数</span>
-                  <span id="valTracks" class="stat-v tnum">5</span>
-                </div>
-                <div class="stat-card">
-                  <span class="stat-k">音符数</span>
-                  <span id="valNotes" class="stat-v tnum">1,842</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="action-bar">
-              <button type="button" class="btn-glass" data-goto="1">返回</button>
-              <button type="button" id="btnTryDemo" class="btn-glass" hidden>试用内置样曲《红石序曲》</button>
-              <button type="button" id="btnStep2Next" class="btn-glass" data-goto="3">选择音轨与配置</button>
-              <button type="button" id="btnQuickCheck" class="btn-obsidian" hidden>直接检查与试听</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- ====================================================================
-           Step 3: choose tracks
-           ==================================================================== -->
-        <section id="step-3" class="screen-step" inert>
-          <div class="step-inner">
-            <div class="step-head">
-              <span class="step-index tnum">STEP 03 / 08</span>
-              <h2 class="step-h1">选择音轨</h2>
-              <p class="step-sub">默认全选，可按需剔除不需要编译为音符盒的伴奏或打击乐轨道。</p>
-            </div>
-
-            <div class="track-header-bar">
-              <span id="trackStatText" class="tnum" style="font-size: 14px; font-weight: 700"
-                >已选 5 / 5 条音轨 · 共 1,842 个音符</span
-              >
-              <button type="button" id="btnToggleAllTracks" class="pill-tag" style="height: 30px">
-                取消全选
-              </button>
-            </div>
-
-            <p
-              id="trackFilterHint"
-              style="font-size: 12.5px; color: var(--ink-muted); margin: 0; display: none"
-            ></p>
-            <div id="trackListBox" class="track-list"></div>
-
-            <div class="smart-card" id="leadPanel">
-              <div class="smart-card-head">
-                <span class="smart-title">主音轨 · 站在哪一条上</span>
-                <span class="smart-badge" id="leadBadge">自动推荐</span>
-              </div>
-              <p class="smart-note" id="leadReason">按力度自动推荐。</p>
-              <div
-                id="leadTrackList"
-                class="lead-list"
-                role="listbox"
-                aria-label="主音轨（按平均 MIDI 力度从高到低排列）"
-              ></div>
-              <p class="smart-foot" id="leadFoot">
-                选一条你最想听清的旋律。红石音符盒的音量固定，沿主音轨跟听时，离你近的音符更清楚。
-              </p>
-            </div>
-
-            <div class="action-bar">
-              <button type="button" class="btn-glass" data-goto="2">上一步</button>
-              <button type="button" id="btnStep3Next" class="btn-obsidian" data-goto="4">下一步：配置</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- ====================================================================
-           Step 4: configuration
-           ==================================================================== -->
-        <section id="step-4" class="screen-step" inert>
-          <div class="step-inner">
-            <div class="step-head">
-              <span class="step-index tnum">STEP 04 / 08</span>
-              <h2 class="step-h1">配置</h2>
-              <p class="step-sub">所有参数已默认收起并采用推荐预设，无需修改即可直接进入下一步。</p>
-            </div>
-
-            <div class="preset-notice" id="configNotice">
-              智能推荐已经替你选好乐器模式与合并方式；下面几组默认收起，需要时再展开微调。
-            </div>
-
-            <!-- Developer mode only: the layout behind the current options. -->
-            <div id="devMeasure" class="dev-measure" aria-live="polite"></div>
-
-            <div class="smart-card" id="smartConfigPanel">
-              <div class="smart-card-head">
-                <span class="smart-title">智能推荐</span>
-                <span class="smart-badge" id="smartBadge" data-state="busy">待计算</span>
-              </div>
-              <p class="smart-note" id="smartConfigHint">
-                按所选音轨自动判定乐器模式与合并方式，进入这一步就会算一次；改动下面的设置会切回手动。
-              </p>
-              <div class="smart-actions">
-                <button type="button" id="btnSmartApply" class="btn-glass smart-apply">应用智能推荐</button>
-                <span class="smart-result tnum" id="smartApplyResult"></span>
-              </div>
-            </div>
-
-            <div class="fold-list">
-              <div class="fold-card" id="fold-pitch">
-                <button type="button" class="fold-trigger" data-fold="fold-pitch" aria-expanded="false">
-                  <div>
-                    <div class="fold-title">乐器与复音</div>
-                    <div class="fold-val" id="sumPitch">扩展竖琴音域 · 钢琴 F#1–F#7 · 每轨同刻最多 29 音</div>
-                  </div>
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-                <div class="fold-content">
-                  <button
-                    type="button"
-                    class="opt-box selected"
-                    data-cfg-group="instrument"
-                    data-cfg-val="extended"
-                    data-cfg-label="扩展竖琴音域"
-                  >
-                    <span class="opt-title">扩展竖琴音域</span>
-                    <span class="opt-desc">
-                      钢琴/未识别轨用五种音色拼出 F#1–F#7；其它乐器保持原版，被占用的音色换成相近音色
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    class="opt-box"
-                    data-cfg-group="instrument"
-                    data-cfg-val="native"
-                    data-cfg-label="原版乐器"
-                  >
-                    <span class="opt-title">原版乐器</span>
-                    <span class="opt-desc">
-                      每条轨跟随 MIDI 乐器，各两个八度；钢琴轨用竖琴 F#3–F#5，不占其它音色
-                    </span>
-                  </button>
-                  <div
-                    id="dMaxField"
-                    style="
-                      grid-column: 1 / -1;
-                      display: flex;
-                      flex-direction: column;
-                      gap: 8px;
-                      margin-top: 4px;
-                    "
-                  >
-                    <label
-                      for="dMaxInput"
-                      style="font-size: 13px; font-weight: 700; color: var(--ink-secondary)"
-                    >
-                      复音容量参数（1–14，普通轨道同刻最多 2 × 参数 + 1 音）
-                    </label>
-                    <input
-                      id="dMaxInput"
-                      class="input-clean"
-                      type="number"
-                      min="1"
-                      max="14"
-                      step="1"
-                      value="14"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div class="fold-card" id="fold-transpose">
-                <button type="button" class="fold-trigger" data-fold="fold-transpose" aria-expanded="false">
-                  <div>
-                    <div class="fold-title">整曲移调</div>
-                    <div class="fold-val" id="sumTranspose">原调</div>
-                  </div>
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    aria-hidden="true"
-                  >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-                <div class="fold-content transpose-content">
-                  <div class="transpose-heading">
-                    <label for="transposeInput">移调半音数</label>
-                    <input
-                      type="number"
-                      class="input-clean input-tiny"
-                      id="transposeInput"
-                      step="1"
-                      value="0"
-                      aria-describedby="transposeHint"
-                    />
-                    <span id="transposeStatus" role="status"></span>
-                  </div>
-                  <div class="transpose-presets" role="group" aria-label="移调快捷档位">
-                    <button
-                      type="button"
-                      class="opt-box transpose-preset"
-                      data-transpose="-24"
-                      aria-pressed="false"
-                    >
-                      <span class="opt-title">降两八度</span>
-                      <span class="opt-desc" data-transpose-count></span>
-                    </button>
-                    <button
-                      type="button"
-                      class="opt-box transpose-preset"
-                      data-transpose="-12"
-                      aria-pressed="false"
-                    >
-                      <span class="opt-title">降一八度</span>
-                      <span class="opt-desc" data-transpose-count></span>
-                    </button>
-                    <button
-                      type="button"
-                      class="opt-box transpose-preset"
-                      data-transpose="-2"
-                      aria-pressed="false"
-                    >
-                      <span class="opt-title">−2</span>
-                      <span class="opt-desc" data-transpose-count></span>
-                    </button>
-                    <button
-                      type="button"
-                      class="opt-box transpose-preset"
-                      data-transpose="-1"
-                      aria-pressed="false"
-                    >
-                      <span class="opt-title">−1</span>
-                      <span class="opt-desc" data-transpose-count></span>
-                    </button>
-                    <button
-                      type="button"
-                      class="opt-box transpose-preset"
-                      data-transpose="0"
-                      aria-pressed="true"
-                    >
-                      <span class="opt-title">原调</span>
-                      <span class="opt-desc" data-transpose-count></span>
-                    </button>
-                    <button
-                      type="button"
-                      class="opt-box transpose-preset"
-                      data-transpose="1"
-                      aria-pressed="false"
-                    >
-                      <span class="opt-title">+1</span>
-                      <span class="opt-desc" data-transpose-count></span>
-                    </button>
-                    <button
-                      type="button"
-                      class="opt-box transpose-preset"
-                      data-transpose="2"
-                      aria-pressed="false"
-                    >
-                      <span class="opt-title">+2</span>
-                      <span class="opt-desc" data-transpose-count></span>
-                    </button>
-                    <button
-                      type="button"
-                      class="opt-box transpose-preset"
-                      data-transpose="12"
-                      aria-pressed="false"
-                    >
-                      <span class="opt-title">升一八度</span>
-                      <span class="opt-desc" data-transpose-count></span>
-                    </button>
-                    <button
-                      type="button"
-                      class="opt-box transpose-preset"
-                      data-transpose="24"
-                      aria-pressed="false"
-                    >
-                      <span class="opt-title">升两八度</span>
-                      <span class="opt-desc" data-transpose-count></span>
-                    </button>
-                  </div>
-                  <div class="transpose-footer">
-                    <p id="transposeHint">上下各四个八度。按当前乐器和自动八度适配计算，保留原来的鼓件。</p>
-                    <button type="button" class="btn-glass" id="btnTransposeBest" hidden></button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="fold-card" id="fold-range">
-                <button type="button" class="fold-trigger" data-fold="fold-range" aria-expanded="false">
-                  <div>
-                    <div class="fold-title">超出电路音域时</div>
-                    <div class="fold-val" id="sumRange">提示并八度移调</div>
-                  </div>
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-                <div class="fold-content">
-                  <button
-                    type="button"
-                    class="opt-box selected"
-                    data-cfg-group="range"
-                    data-cfg-val="warn"
-                    data-cfg-label="提示并八度移调"
-                  >
-                    <span class="opt-title">提示并移调</span>
-                    <span class="opt-desc">移回音域内，并逐条列出动了哪些音</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="opt-box"
-                    data-cfg-group="range"
-                    data-cfg-val="octave"
-                    data-cfg-label="自动八度移调"
-                  >
-                    <span class="opt-title">自动移调</span>
-                    <span class="opt-desc">移回音域内，不逐条打扰，只给汇总</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="opt-box"
-                    data-cfg-group="range"
-                    data-cfg-val="clamp"
-                    data-cfg-label="改用最近可用音"
-                  >
-                    <span class="opt-title">改用最近音</span>
-                    <span class="opt-desc">拉到音域边界，旋律会走音</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="opt-box"
-                    data-cfg-group="range"
-                    data-cfg-val="drop"
-                    data-cfg-label="跳过这些音符"
-                  >
-                    <span class="opt-title">跳过</span>
-                    <span class="opt-desc">这些音不发声，缺失的会列出</span>
-                  </button>
-                </div>
-              </div>
-
-              <div class="fold-card" id="fold-misc">
-                <button type="button" class="fold-trigger" data-fold="fold-misc" aria-expanded="false">
-                  <div>
-                    <div class="fold-title">其它</div>
-                    <div class="fold-val" id="sumMisc">不合并</div>
-                  </div>
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-                <div class="fold-content">
-                  <div class="switch-card" id="centerLeadCard">
-                    <div class="switch-copy">
-                      <div class="switch-title">按主轨排序</div>
-                      <div class="switch-desc">
-                        玩家站在主音轨那一行，其余轨道按力度从近到远铺到你两侧：最重要的离你最近，次要的一层层往外。关掉这个开关就按
-                        MIDI 文件里的顺序铺，你仍然站在主音轨那一行，只是左右次序恢复成文件顺序。
-                      </div>
-                    </div>
-                    <div class="switch-side">
-                      <button
-                        type="button"
-                        class="switch-track"
-                        id="btnCenterLead"
-                        role="switch"
-                        aria-checked="true"
-                        aria-label="按主轨排序"
-                      >
-                        <span class="switch-knob"></span>
-                      </button>
-                    </div>
-                    <p class="switch-hint" id="centerLeadHint" hidden></p>
-                  </div>
-                  <div class="switch-card" id="laneShareCard">
-                    <div class="switch-copy">
-                      <div class="switch-title">稀疏音轨借道</div>
-                      <div class="switch-desc">
-                        音符很少的音轨不再单开一条轨道，而是并到相邻轨道：轨道更少、方块更少，代价是它们共用一条主线的电路。同乐器合并之后也会在合并出的轨道上再试一次。合并可能把和弦行铺深，所以会实测：只有轨道确实减少且听距留在预算内才采用。
-                      </div>
-                    </div>
-                    <div class="switch-side">
-                      <label class="switch-threshold">
-                        少于
-                        <input
-                          type="number"
-                          id="laneShareSparse"
-                          class="input-clean input-tiny"
-                          min="1"
-                          max="500"
-                          step="1"
-                          value="50"
-                          aria-label="音符数少于该值的音轨算稀疏"
-                        />
-                        个音符
-                      </label>
-                      <button
-                        type="button"
-                        class="switch-track"
-                        id="btnLaneSharing"
-                        role="switch"
-                        aria-checked="true"
-                        aria-label="稀疏音轨借道"
-                      >
-                        <span class="switch-knob"></span>
-                      </button>
-                    </div>
-                    <p class="switch-hint" id="laneShareHint" hidden></p>
-                  </div>
-                  <div class="switch-card" id="laneRideCard">
-                    <div class="switch-copy">
-                      <div class="switch-title">相邻轨道取电</div>
-                      <div class="switch-desc">
-                        首音很晚的轨道不再自己从起点一路铺几千格中继器，而是从另一条轨道取一次电：方块更少、中继器少几百个，长曲子里最容易被区块加载打断的「长车头」也随之消失。被借的那段必须是红石粉；两条轨道之间每跨一行就多一个中继器（多
-                        1 红石
-                        tick，排布时已经算进时间轴），所以会挑最近、最省的一行。开头就有音的轨道不受影响。
-                      </div>
-                    </div>
-                    <div class="switch-side">
-                      <button
-                        type="button"
-                        class="switch-track"
-                        id="btnLaneRide"
-                        role="switch"
-                        aria-checked="true"
-                        aria-label="相邻轨道取电"
-                      >
-                        <span class="switch-knob"></span>
-                      </button>
-                    </div>
-                    <p class="switch-hint" id="laneRideHint" hidden></p>
-                  </div>
-                  <div class="switch-card" id="annotateCard">
-                    <div class="switch-copy">
-                      <div class="switch-title">投影注释</div>
-                      <div class="switch-desc">
-                        每条轨道前立一块牌，写清角色与力度：金色底座是主音轨，铜色是副轨。注释是独立区域，可以在投影里单独删掉。
-                      </div>
-                    </div>
-                    <div class="switch-side">
-                      <button
-                        type="button"
-                        class="switch-track"
-                        id="btnAnnotateLanes"
-                        role="switch"
-                        aria-checked="true"
-                        aria-label="在投影里标出主音轨"
-                      >
-                        <span class="switch-knob"></span>
-                      </button>
-                    </div>
-                    <p class="switch-hint" id="annotateLanesHint" hidden></p>
-                  </div>
-                  <button
-                    type="button"
-                    class="opt-box selected"
-                    data-cfg-group="merge"
-                    data-cfg-val="off"
-                    data-cfg-label="每条音轨各自一条主线"
-                  >
-                    <span class="opt-title">不合并</span>
-                    <span class="opt-desc">每条 MIDI 音轨单独占一条线</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="opt-box"
-                    data-cfg-group="merge"
-                    data-cfg-val="same"
-                    data-cfg-label="同乐器合到一条主线"
-                  >
-                    <span class="opt-title">合并同乐器</span>
-                    <span class="opt-desc">同一种乐器的音轨共用一条主线</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="opt-box"
-                    data-cfg-group="merge"
-                    data-cfg-val="force"
-                    data-cfg-label="强制合并成全曲一条主线"
-                  >
-                    <span class="opt-title">强制合并</span>
-                    <span class="opt-desc">全曲一条线。和弦超出紧凑布局容量时，全曲改用两行总线。</span>
-                  </button>
-                  <div
-                    style="
-                      grid-column: 1 / -1;
-                      display: flex;
-                      flex-direction: column;
-                      gap: 8px;
-                      margin-top: 4px;
-                    "
-                  >
-                    <label
-                      for="authorInput"
-                      style="font-size: 13px; font-weight: 700; color: var(--ink-secondary)"
-                    >
-                      作者
-                    </label>
-                    <input id="authorInput" class="input-clean" type="text" value="MusicboxMC" />
-                  </div>
-                  <div
-                    style="
-                      grid-column: 1 / -1;
-                      display: flex;
-                      flex-direction: column;
-                      gap: 8px;
-                      margin-top: 4px;
-                    "
-                  >
-                    <label
-                      for="baseTpsInput"
-                      style="font-size: 13px; font-weight: 700; color: var(--ink-secondary)"
-                    >
-                      基准 TPS
-                    </label>
-                    <input
-                      id="baseTpsInput"
-                      aria-describedby="baseTpsHint"
-                      class="input-clean"
-                      type="number"
-                      min="1"
-                      max="100"
-                      step="1"
-                      value="20"
-                    />
-                    <span id="baseTpsHint" class="stat-k">游戏需使用相同的 TPS 才能保持原曲速度。</span>
-                  </div>
-                </div>
-              </div>
-              <div class="fold-card" id="fold-backend">
-                <button type="button" class="fold-trigger" data-fold="fold-backend" aria-expanded="false">
-                  <div>
-                    <div class="fold-title">播放后端</div>
-                    <div class="fold-val" id="sumBackend">红石电路</div>
-                  </div>
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-                <div class="fold-content">
-                  <button
-                    type="button"
-                    class="opt-box selected"
-                    data-cfg-group="backend"
-                    data-cfg-val="redstone"
-                    data-cfg-label="红石电路"
-                  >
-                    <span class="opt-title">红石电路</span>
-                    <span class="opt-desc">音符盒与中继器，可以真的去搭</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="opt-box"
-                    data-cfg-group="backend"
-                    data-cfg-val="command"
-                    data-cfg-label="命令方块播放"
-                  >
-                    <span class="opt-title">命令方块播放</span>
-                    <span class="opt-desc">不受复音与距离限制，需要区块常驻</span>
-                  </button>
-                  <div
-                    id="commandBudgetField"
-                    style="
-                      grid-column: 1 / -1;
-                      display: none;
-                      flex-direction: column;
-                      gap: 8px;
-                      margin-top: 4px;
-                    "
-                  >
-                    <label
-                      for="commandBudgetInput"
-                      style="font-size: 13px; font-weight: 700; color: var(--ink-secondary)"
-                    >
-                      命令链长度上限（1–65536，对应服务端 maxCommandChainLength，默认 65536）
-                    </label>
-                    <input
-                      id="commandBudgetInput"
-                      class="input-clean"
-                      type="number"
-                      min="1"
-                      max="65536"
-                      step="1"
-                      value="65536"
-                    />
-                  </div>
-                </div>
-              </div>
-              <div class="fold-card" id="fold-redstone-layout">
-                <button
-                  type="button"
-                  class="fold-trigger"
-                  data-fold="fold-redstone-layout"
-                  aria-expanded="false"
-                >
-                  <div>
-                    <div class="fold-title">红石布局</div>
-                    <div class="fold-val" id="sumRedstoneLayout">石顶铺粉</div>
-                  </div>
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                  >
-                    <path d="m6 9 6 6 6-6" />
-                  </svg>
-                </button>
-                <div class="fold-content layout-options">
-                  <div class="switch-card" id="autoWireCard">
-                    <div class="switch-copy">
-                      <div class="switch-title">自动接线</div>
-                      <div class="switch-desc">
-                        在起点放置一个石质按钮，同步启动全部轨道。关闭后保留独立供电点，方便自行接线。
-                      </div>
-                    </div>
-                    <div class="switch-side">
-                      <button
-                        type="button"
-                        class="switch-track"
-                        id="btnAutoWire"
-                        role="switch"
-                        aria-checked="true"
-                        aria-label="自动接线"
-                      >
-                        <span class="switch-knob"></span>
-                      </button>
-                    </div>
-                  </div>
-                  <p class="layout-demo-caption">同一段曲子对比 · 从送电端起，依次是 3、2、4、6 音和弦</p>
-                  <button
-                    type="button"
-                    class="opt-box"
-                    data-cfg-group="redstone-layout"
-                    data-cfg-val="lateral"
-                    aria-pressed="false"
-                  >
-                    <span class="opt-title">横向分支</span>
-                    <img
-                      class="layout-demo-image"
-                      src="./layout-images/lateral.png"
-                      width="1000"
-                      height="570"
-                      alt="从左端送电。后两组的红石粉向两侧分支，每个中继器连接一个音符盒。"
-                    />
-                    <span class="opt-desc"
-                      >同一和弦的音符盒垂直于播放方向排开。密集段的主线更短，横向需要更多空间。</span
-                    >
-                  </button>
-                  <button
-                    type="button"
-                    class="opt-box selected"
-                    data-cfg-group="redstone-layout"
-                    data-cfg-val="conveyor"
-                    aria-pressed="true"
-                  >
-                    <span class="opt-title">石顶铺粉</span>
-                    <img
-                      class="layout-demo-image"
-                      src="./layout-images/conveyor.png"
-                      width="1000"
-                      height="570"
-                      alt="从左端送电。后两组的红石粉铺在连续的平滑石上，音符盒沿石头两侧成对摆放。"
-                    />
-                    <span class="opt-desc"
-                      >音符盒分列主线两侧，共用一个中继器。多轨并排更省宽度，连续大和弦会拉长主线。</span
-                    >
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div class="action-bar">
-              <button type="button" class="btn-glass" data-goto="3">上一步</button>
-              <button type="button" class="btn-obsidian" data-goto="5">下一步：检查与保存</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- ====================================================================
-           Step 5: export location
-           ==================================================================== -->
-        <section id="step-5" class="screen-step" inert>
-          <div class="step-inner">
-            <div class="step-head">
-              <span class="step-index tnum">STEP 05 / 08</span>
-              <h2 class="step-h1">选择导出位置</h2>
-              <p class="step-sub">可以先检查投影，生成前再选择文件名和保存位置。</p>
-            </div>
-
-            <div class="grid-3">
-              <button
-                type="button"
-                class="path-card selected"
-                id="btnChooseOutput"
-                style="grid-column: 1 / -1; text-align: left"
-              >
-                <div id="outputActionLabel" style="font-size: 15px; font-weight: 700">选择保存位置…</div>
-                <div
-                  id="outputPathText"
-                  class="tnum"
-                  style="
-                    font-size: 12px;
-                    color: var(--ink-secondary);
-                    margin-top: 4px;
-                    overflow-wrap: anywhere;
-                  "
-                >
-                  尚未选择投影文件
-                </div>
-              </button>
-            </div>
-
-            <!--
-              The optional resource pack. The wording is deliberate: extended mode uses
-              five vanilla instruments and plays without the pack; the pack only makes the
-              five octave bands sound like one piano. Calling it required is exactly what
-              this feature exists to correct.
-            -->
-            <div
-              id="packCard"
-              style="
-                display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 16px;
-                padding: 16px 18px;
-                border: 1px solid rgba(20, 20, 19, 0.1);
-                border-radius: 14px;
-                background: rgba(255, 255, 255, 0.6);
-              "
-            >
-              <div>
-                <div id="packTitle" style="font-size: 14.5px; font-weight: 700">
-                  配套资源包（扩展竖琴音域建议安装）
-                </div>
-                <div
-                  id="packDescription"
-                  style="font-size: 12.5px; color: var(--ink-secondary); margin-top: 4px"
-                >
-                  扩展竖琴音域的五种音色（bass、guitar、harp、flute、bell）各有一段钢琴采样；装包后它们听起来像同一架钢琴。原版乐器模式不需要它，装了反而会把原生这五种音色也换成钢琴。
-                </div>
-              </div>
-              <button type="button" id="btnSavePack" class="pill-tag" style="flex: none">
-                保存（约 50 KB）
-              </button>
-            </div>
-
-            <div class="action-bar">
-              <button type="button" class="btn-glass" data-goto="4">上一步</button>
-              <button type="button" id="btnStartGen" class="btn-obsidian">检查投影</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- ====================================================================
-           Step 6: check results (dry run first, to surface problems)
-           ==================================================================== -->
-        <section id="step-6" class="screen-step" inert>
-          <div class="step-inner">
-            <div class="step-head">
-              <span class="step-index tnum">STEP 06 / 08</span>
-              <h2 class="step-h1">检查结果</h2>
-              <p id="checkSummary" class="step-sub">生成时发现的问题会列在这里。</p>
-            </div>
-
-            <section class="audition-player" id="auditionPlayer" aria-labelledby="auditionTitle" hidden>
-              <div class="audition-header">
-                <h3 id="auditionTitle">试听投影</h3>
-                <label class="preview-check" id="auditionPackOption">
-                  <input type="checkbox" id="auditionPack" />
-                  钢琴资源包音色
-                </label>
-              </div>
-              <div class="audition-controls">
-                <button type="button" id="btnAudition" class="btn-glass">播放</button>
-                <label class="audition-seek">
-                  <input
-                    id="auditionSeek"
-                    type="range"
-                    min="0"
-                    max="0"
-                    step="0.05"
-                    value="0"
-                    aria-label="试听进度"
-                  />
-                  <output class="tnum" id="auditionTime" for="auditionSeek">0:00 / 0:00</output>
-                </label>
-                <button type="button" class="btn-glass" id="btnAuditionTranspose">调整移调</button>
-              </div>
-              <p class="hint" id="auditionHint" role="status"></p>
-            </section>
-
-            <div id="smartResult" class="smart-card" style="display: none">
-              <div class="smart-title">智能选择结果</div>
-              <div id="smartResultDetail" class="smart-note"></div>
-            </div>
-
-            <!--
-            What each source track became. It is reference, not a problem, so it is a
-            fold rather than part of the issue list.
-          -->
-            <div class="fold-card" id="fold-assignments">
-              <button type="button" class="fold-trigger" data-fold="fold-assignments" aria-expanded="false">
-                <div>
-                  <div class="fold-title">乐器分配</div>
-                  <div class="fold-val" id="sumAssignments">生成后显示每条轨的乐器</div>
-                </div>
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                >
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-              <div class="fold-content">
-                <div id="assignmentTable" class="assignment-table"></div>
-              </div>
-            </div>
-
-            <!--
-            The issue list. Every entry can jump to its cell in the wiring view, so this
-            page and the preview below are two views of the same thing: a list and a place.
-          -->
-            <div id="issueList" class="issue-list"></div>
-
-            <div class="preview-block">
-              <div class="preview-head">
-                <div>
-                  <div class="preview-title" id="previewTitle">红石布线</div>
-                  <p id="previewDescription" class="preview-subtitle">
-                    向右是时间，向下是音轨排布。拖动画布或按 Shift 滚轮可横移。
-                  </p>
-                </div>
-                <div class="preview-tools">
-                  <label class="preview-check">
-                    缩放
-                    <input id="previewZoom" type="range" min="4" max="48" value="28" aria-label="预览缩放" />
-                  </label>
-                  <label class="preview-check">
-                    <input id="showGrid" type="checkbox" checked />
-                    网格
-                  </label>
-                  <label class="preview-check">
-                    <input id="showNotes" type="checkbox" checked />
-                    音符盒
-                  </label>
-                </div>
-              </div>
-
-              <div id="previewTrackChips" class="preview-chips"></div>
-
-              <div class="canvaswrap" id="canvasWrap">
-                <div class="canvas-stage"><canvas id="canvas"></canvas></div>
-              </div>
-
-              <div class="preview-scroll" id="previewScroll" title="拖动查看其它位置">
-                <i id="previewThumb"></i>
-              </div>
-
-              <div class="preview-footer">
-                <p class="hint" id="previewHint">尚未生成电路。</p>
-                <div class="legend" id="legend" aria-label="方块图例"></div>
-                <div class="preview-stats tnum">
-                  <span id="previewSize">—</span>
-                  <span id="previewRegions">—</span>
-                  <span id="previewTracks">—</span>
-                  <span id="previewBlocks">—</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="action-bar">
-              <button type="button" class="btn-glass" id="btnBackToExport">上一步</button>
-              <button type="button" class="btn-obsidian" id="btnGoGenerate">下一步：生成投影</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- ====================================================================
-           Step 7: generate
-           ==================================================================== -->
-        <section id="step-7" class="screen-step" inert>
-          <div class="step-inner">
-            <div class="step-head">
-              <span class="step-index tnum">STEP 07 / 08</span>
-              <h2 id="genTitle" class="step-h1">正在生成投影</h2>
-              <p class="step-sub" id="genStage" role="status">正在读取 MIDI…</p>
-            </div>
-
-            <div id="genRunningBox" class="progress-wrap">
-              <div id="genElapsed" class="progress-huge tnum">0.0s</div>
-              <div class="progress-bar-track indeterminate">
-                <div class="progress-bar-fill"></div>
-              </div>
-              <p style="font-size: 13px; color: var(--ink-secondary); margin: 0">写入文件前可以取消。</p>
-              <button type="button" id="btnCancelGeneration" class="btn-glass">取消生成</button>
-            </div>
-
-            <!-- Failure or interruption. -->
-            <div id="genErrorBox" class="state-box error-box" style="display: none">
-              <div id="genErrHeading" style="font-size: 18px; font-weight: 700; color: var(--danger)">
-                生成已中止
-              </div>
-              <div id="genErrDetail" style="font-size: 14px; color: var(--ink-secondary)">
-                生成过程中发生错误。
-              </div>
-              <div style="display: flex; gap: 12px">
-                <button type="button" class="btn-glass" data-goto="4">返回修改配置</button>
-                <button type="button" id="btnRetryGen" class="btn-obsidian">重试生成</button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ====================================================================
-           Step 8: done
-           ==================================================================== -->
-        <section id="step-8" class="screen-step" inert>
-          <div class="step-inner">
-            <div class="step-head">
-              <span class="step-index tnum">STEP 08 / 08 · COMPLETED</span>
-              <h2 class="step-h1" id="doneHeading">红石音乐投影已就绪</h2>
-              <p id="doneFileSub" class="step-sub tnum">Sweden_Redstone_Musicbox.litematic</p>
-            </div>
-
-            <!-- Result statistics. -->
-            <div class="grid-3">
-              <div class="stat-card">
-                <span class="stat-k">总方块数</span>
-                <span id="doneBlocks" class="stat-v tnum">—</span>
-              </div>
-              <div class="stat-card">
-                <span class="stat-k">投影尺寸 (X × Y × Z)</span>
-                <span id="doneDims" class="stat-v tnum">—</span>
-              </div>
-              <div class="stat-card">
-                <span class="stat-k">文件大小</span>
-                <span id="doneSize" class="stat-v tnum">—</span>
-              </div>
-            </div>
-
-            <div id="doneWarningBox" class="preset-notice warning-notice" style="display: none"></div>
-
-            <!-- Same table as the check step, kept here so the result is self-contained. -->
-            <div id="doneAssignments" class="assignment-table" style="display: none"></div>
-
-            <!-- Three steps to use it in game. -->
-            <div class="grid-3">
-              <div class="stat-card">
-                <span class="stat-k tnum">01 · 放入文件夹</span>
-                <span style="font-size: 13.5px; color: var(--ink-primary); font-weight: 600; margin-top: 4px"
-                  >把文件放进 schematics 文件夹</span
-                >
-              </div>
-              <div class="stat-card">
-                <span class="stat-k tnum">02 · 加载投影</span>
-                <span style="font-size: 13.5px; color: var(--ink-primary); font-weight: 600; margin-top: 4px"
-                  >游戏内按 M 打开 Litematica 加载并放置</span
-                >
-              </div>
-              <div class="stat-card">
-                <span class="stat-k tnum">03 · 启动播放</span>
-                <span
-                  id="doneTriggerHint"
-                  style="font-size: 13.5px; color: var(--ink-primary); font-weight: 600; margin-top: 4px"
-                ></span>
-                <details id="doneInputs" hidden>
-                  <summary id="doneInputTitle">查看供电点的相对坐标</summary>
-                  <p id="doneInputList" style="overflow-wrap: anywhere"></p>
-                </details>
-                <span id="doneTpsHint" class="stat-k" hidden></span>
-              </div>
-            </div>
-
-            <div class="action-bar" style="flex-wrap: wrap">
-              <button type="button" id="btnPreview" class="btn-glass">查看红石布线</button>
-              <button type="button" id="btnGetResourcePack" class="btn-glass">获取资源包</button>
-              <button type="button" id="btnNextSong" class="btn-glass">转换下一首</button>
-              <button type="button" id="btnOpenFolder" class="btn-obsidian">打开所在文件夹</button>
-            </div>
-          </div>
-        </section>
-      </main>
-    </div>
-
-    <!-- ====================================================================
-       Settings modal shell (top-right)
-       ==================================================================== -->
-    <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="应用设置">
-      <div class="settings-dialog">
-        <div style="display: flex; justify-content: space-between; align-items: center">
-          <h3 style="font-size: 20px; font-weight: 800">应用设置</h3>
-          <button type="button" id="btnCloseSettings" class="win-btn" aria-label="关闭设置">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-            >
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
-          </button>
-        </div>
-        <div class="setting-row">
+  <body class="quick empty">
+    <header>
+      <button id="return" class="bare" hidden>← 返回</button>
+      <div class="row logo">
+        <img class="brand-icon" alt="" src="./icon.png" hidden /><svg
+          class="brandSvg"
+          viewBox="0 0 32 32"
+          aria-hidden="true"
+        >
+          <path d="M2 6h5v20H2zm8 6h5v17h-5zm8-9h5v18h-5zm8 6h5v17h-5z" />
+          <path d="M2 2h5v3H2zm16 20h5v4h-5z" />
+        </svg>
+        <span>MusicboxMC</span>
+      </div>
+      <span class="sep editorOnly md"></span>
+      <b id="title" class="editorOnly"></b>
+      <small id="dirty" class="editorOnly"></small>
+      <div class="grow"></div>
+      <button id="editorReport" class="pill editorOnly" hidden></button>
+      <button class="bare" id="trySounds">♫ 试音</button><button id="demo" class="bare">试试样曲</button>
+      <button class="ic" id="helpToggle" popovertarget="helpPanel" aria-label="帮助" title="帮助">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.3" />
+          <path d="M9.4 9a2.7 2.7 0 1 1 4.4 2.2c-1.2.9-1.8 1.3-1.8 2.4M12 16.8v.1" />
+        </svg>
+      </button>
+      <div popover id="helpPanel" role="group" aria-label="帮助">
+        <button id="midiHelp" class="bare" data-i="note">什么是 MIDI？</button>
+        <button id="how" class="bare" data-i="layers">在游戏里播放</button>
+      </div>
+      <button class="ic" id="btnOpenSettings" title="应用设置与关于" aria-label="应用设置与关于">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M9 4l1-2h4l1 2 2 1 2 .1 2 3.5-1.4 2v2.8l1.4 2-2 3.5-2 .1-2 1-1 2h-4l-1-2-2-1-2-.1-2-3.5 1.4-2v-2.8L3 8.6l2-3.5L7 5Z"
+          />
+          <circle cx="12" cy="12" r="3.5" />
+        </svg>
+      </button>
+      <button id="mixTop" class="bare editorOnly">音轨与设置</button>
+      <button id="import" title="打开 MIDI 或工程" class="ic editorOnly" data-i="folder"></button>
+      <button id="saveProject" title="保存工程 (Ctrl+S)" class="editorOnly" data-i="save">保存工程</button>
+      <input id="file" type="file" accept=".mid,.midi,.musicbox,.mp3" hidden />
+      <button id="export" title="导出投影" class="gold editorOnly" data-i="download" disabled>
+        导出投影
+      </button>
+      <div id="windowActions" hidden>
+        <button class="ic" data-window="minimize" title="最小化" aria-label="最小化">
+          <svg viewBox="0 0 16 16"><path d="M3 8h10" /></svg>
+        </button>
+        <button class="ic" data-window="maximize" title="最大化或还原" aria-label="最大化或还原">
+          <svg viewBox="0 0 16 16"><path d="M3 3h10v10H3z" /></svg>
+        </button>
+        <button class="ic" data-window="close" title="关闭窗口" aria-label="关闭窗口">
+          <svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13" /></svg>
+        </button>
+      </div>
+    </header>
+    <dialog class="modal" id="preferences" aria-labelledby="settingsTitle">
+      <div class="mixhead">
+        <h2 id="settingsTitle">应用设置</h2>
+        <span class="grow"></span
+        ><button class="ic" id="closeSettings" data-i="close" aria-label="关闭"></button>
+      </div>
+      <div class="mixscroll">
+        <div class="preferenceRow">
           <div>
-            <div style="font-size: 14.5px; font-weight: 700">操作音效</div>
-            <div style="font-size: 12.5px; color: var(--ink-secondary)">切换步骤与完成时播放短音提示</div>
+            <b>试听音色</b>
+            <p id="soundStatus">离线合成音色</p>
           </div>
-          <button type="button" class="pill-tag" id="btnToggleSound">音效开</button>
+          <button id="requestSamples" hidden>加载原版音色</button>
         </div>
-        <div class="setting-row">
+        <div class="preferenceRow">
           <div>
-            <div style="font-size: 14.5px; font-weight: 700">开发者模式</div>
-            <div style="font-size: 12.5px; color: var(--ink-secondary)">
-              诊断面板：状态、智能判决、最近结果与 IPC 日志
-            </div>
+            <b>钢琴资源包</b>
+            <p>可选，仅用于扩展钢琴音域。</p>
           </div>
-          <button type="button" class="pill-tag" id="btnDevMode">关闭</button>
-        </div>
-        <div class="setting-row">
-          <div>
-            <div style="font-size: 14.5px; font-weight: 700">资源包提醒</div>
-            <div style="font-size: 12.5px; color: var(--ink-secondary)">
-              需要配套资源包时，每次生成完提醒一次；关掉后不再提醒
-            </div>
-          </div>
-          <button type="button" class="pill-tag" id="btnPackReminder">提醒开</button>
-        </div>
-        <div class="setting-row">
-          <div>
-            <div style="font-size: 14.5px; font-weight: 700">版本</div>
-            <div style="font-size: 12.5px; color: var(--ink-secondary)">MusicboxMC Desktop</div>
-          </div>
-          <span id="aboutVersion" class="tnum" style="font-size: 13px; font-weight: 700">—</span>
-        </div>
-        <div class="setting-row">
-          <div>
-            <div style="font-size: 14.5px; font-weight: 700">许可</div>
-            <div style="font-size: 12.5px; color: var(--ink-secondary)">开源许可证</div>
-          </div>
-          <span id="aboutLicense" class="tnum" style="font-size: 13px; font-weight: 700; white-space: nowrap"
-            >—</span
+          <a class="packLink" id="settingsPack" download="musicboxmc-piano-pack-1.20.4.zip" data-i="download"
+            >保存资源包</a
           >
         </div>
-        <div class="setting-row">
+        <div class="preferenceRow" id="lastFolder" hidden>
           <div>
-            <div style="font-size: 14.5px; font-weight: 700">作者</div>
-            <div style="font-size: 12.5px; color: var(--ink-secondary)">问题与建议请提到仓库</div>
+            <b>上次保存位置</b>
+            <p id="folderName"></p>
           </div>
-          <span id="aboutAuthor" style="font-size: 13px; font-weight: 700; white-space: nowrap">—</span>
+          <button id="clearFolder">忘记位置</button>
         </div>
-        <div class="setting-row" style="border-bottom: none">
+        <div class="preferenceRow" id="developerRow" hidden>
           <div>
-            <div style="font-size: 14.5px; font-weight: 700">源码仓库</div>
-            <div id="aboutRepo" style="font-size: 12.5px; color: var(--ink-secondary)">
-              github.com/xingtuan416/MusicboxMC
+            <b>开发者模式</b>
+            <p>查看生成结果和诊断日志</p>
+          </div>
+          <button id="btnDevMode">关闭</button>
+        </div>
+        <details id="shortcuts">
+          <summary>键盘快捷键</summary>
+          <div id="keyList"></div>
+        </details>
+        <section class="about">
+          <b>MusicboxMC <span id="aboutVersion">—</span></b>
+          <p>
+            <span id="aboutAuthor">xingtuan416</span> ·
+            <a
+              href="https://github.com/xingtuan416/MusicboxMC/blob/main/LICENSE"
+              id="aboutLicense"
+              rel="noopener"
+              target="_blank"
+              >GPL-3.0-only</a
+            >
+          </p>
+          <div class="linkRow">
+            <a href="https://github.com/xingtuan416/MusicboxMC" rel="noopener" target="_blank">GitHub ↗</a>
+            <a
+              href="https://github.com/xingtuan416/MusicboxMC/releases/latest"
+              rel="noopener"
+              id="releases"
+              target="_blank"
+              >下载桌面版 ↗</a
+            >
+            <a id="score" download="redstone-overture.mid" hidden>下载样曲</a>
+            <a id="downloadSource" download="MusicboxMC-web-source.tar.gz" hidden>下载本页源码</a>
+            <button class="bare" id="thirdParty" hidden>第三方许可</button>
+          </div>
+        </section>
+      </div>
+    </dialog>
+    <dialog class="modal" id="licenses" aria-labelledby="noticeTitle">
+      <div class="mixhead">
+        <h2 id="noticeTitle">第三方许可</h2>
+        <span class="grow"></span
+        ><button class="ic" id="closeNotices" data-i="close" aria-label="关闭"></button>
+      </div>
+      <pre id="notices" class="mixscroll"></pre>
+    </dialog>
+
+    <section id="simple">
+      <div id="intro">
+        <div class="logoMark" aria-hidden="true">
+          <svg viewBox="0 0 44 44" fill="none">
+            <path
+              d="M6 15v14m8-22v30m8-25v20m8-28v36m8-26v16"
+              stroke="currentColor"
+              stroke-width="4"
+              stroke-linecap="round"
+            />
+          </svg>
+        </div>
+        <h1>把音乐带进我的世界</h1>
+        <p id="introGuide">
+          MIDI 是记录音符和节奏的电子乐谱。<button id="findScore" class="link" aria-haspopup="dialog">
+            去哪找？
+          </button>
+        </p>
+        <p id="readyGuide">听听音符盒的演奏，满意后导出投影。</p>
+
+        <div id="emptyCard" class="paperBox">
+          <button id="emptyPick" type="button" class="dropBtn">
+            <span class="dropIco" data-i="folder" aria-hidden="true"></span>
+            <b>点击选择乐谱</b>
+            <small
+              ><span id="dragAction">也可拖入</span><span id="touchAction">支持</span> .mid 或 .midi
+              文件</small
+            >
+          </button>
+        </div>
+
+        <div id="paper" class="paperBox">
+          <div class="row lineOne">
+            <div class="grow">
+              <div class="row tightRow">
+                <b id="songLabel"></b>
+                <span id="demoFlag" hidden>样曲</span>
+              </div>
+              <p id="subline"></p>
+            </div>
+            <button id="quickImport" data-i="folder">换一首</button>
+          </div>
+
+          <div id="silence" hidden><button id="firstSound" class="link">从第一个音开始试听</button></div>
+          <div class="row listen">
+            <button id="quickPlay" class="mcPlay" aria-label="播放" disabled></button>
+            <div id="waveWrap">
+              <canvas id="wave"></canvas>
+              <div id="waveTip" hidden></div>
+            </div>
+            <time id="quickTime" class="mono">00:00</time>
+          </div>
+
+          <button id="reportBtn" type="button" class="reportBar">
+            <span id="reportIcon" class="reportIco" aria-hidden="true"></span>
+            <span id="reportLabel" class="grow"></span>
+            <span class="chev">›</span>
+          </button>
+
+          <div class="mixlinks">
+            <button class="bare" id="tracksBtn" data-i="note">音轨与乐器</button>
+            <button class="bare" id="prefsBtn" data-i="layers">生成设置</button>
+            <div class="grow"></div>
+            <span id="packChip" class="chip warn" hidden>需资源包</span>
+            <small id="mixBrief"></small>
+          </div>
+
+          <div class="row actions">
+            <button id="advanced" data-i="grid" class="bare" disabled>查看和编辑电路 <span>›</span></button>
+            <span id="cmdNote" class="mut" hidden>命令方块模式</span>
+            <div class="grow"></div>
+            <button id="quickExport" class="gold" data-i="download" disabled>导出投影</button>
+          </div>
+        </div>
+
+        <div id="scoreActions">
+          <button type="button" id="newScore" class="bare">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m4 15 12-12a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1zM14 5l5 5M4 15l5 5" /></svg
+            >新建空白乐谱
+          </button>
+          <button type="button" id="openProject" class="bare" data-i="folder">打开工程</button>
+          <button type="button" id="saveQuickProject" class="bare" data-i="save" title="保存工程 (Ctrl+S)">
+            保存工程
+          </button>
+        </div>
+        <button class="link" id="cancelBuild" hidden>取消生成</button>
+        <div id="loadNote" role="status" hidden>
+          <span></span><button id="retry" class="link">重新选择</button>
+        </div>
+      </div>
+    </section>
+
+    <dialog id="naming" class="modal simpleModal">
+      <form id="nameForm">
+        <h2>乐谱名称</h2>
+        <input
+          id="nameInput"
+          maxlength="64"
+          required
+          style="margin: 18px 0; width: 100%; padding: 8px; border: 1px solid #d5dbd4; border-radius: 6px"
+        />
+        <div class="row">
+          <div class="grow"></div>
+          <button type="button" id="cancelName">取消</button><button class="gold">确定</button>
+        </div>
+      </form>
+    </dialog>
+    <main>
+      <div class="work">
+        <nav>
+          <div class="tabs">
+            <button class="tab on" id="all" title="布线" data-i="grid">布线</button>
+            <button class="tab" id="notes" title="音符" data-i="note">音符</button>
+            <button class="tab" id="base" title="底座" data-i="layers">底座</button>
+          </div>
+          <span class="sep"></span>
+          <div class="row tight" id="tools" role="group" aria-label="画布工具">
+            <button
+              class="ic on"
+              id="select"
+              data-i="select"
+              title="选择 (V) · 双击调音，拖动空白框选"
+              aria-label="选择"
+              aria-pressed="true"
+            ></button>
+            <button
+              class="ic"
+              id="marquee"
+              aria-label="框选"
+              title="框选音符盒 (M) · Shift 拖动加选"
+              aria-pressed="false"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="4 3" />
+              </svg>
+            </button>
+
+            <button
+              id="pencil"
+              class="ic"
+              title="铅笔 (B) · 添加音符盒"
+              aria-label="铅笔"
+              aria-pressed="false"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m4 15 12-12a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1zM14 5l5 5M4 15l5 5" />
+              </svg>
+            </button>
+            <button
+              id="wire"
+              class="ic"
+              title="红石线 (W) · 拖动绘制红石线或扩出新主线"
+              aria-label="红石线"
+              aria-pressed="false"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 18V8h8v8h8V6" />
+                <circle cx="4" cy="18" r="2" />
+                <circle cx="20" cy="6" r="2" />
+              </svg>
+            </button>
+            <button
+              id="eraser"
+              class="ic"
+              title="橡皮擦 (E) · 点击或拖动擦除音符盒"
+              aria-label="橡皮擦"
+              aria-pressed="false"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="m3 13 10-10a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3L11 21H8l-5-5a2 2 0 0 1 0-3ZM8 8l8 8M10 21h11"
+                />
+              </svg>
+            </button>
+            <button
+              class="ic"
+              id="pan"
+              data-i="hand"
+              title="抓手 (H) · 按住空格临时平移"
+              aria-label="抓手"
+              aria-pressed="false"
+            ></button>
+          </div>
+          <span class="sep"></span>
+          <div class="row tight">
+            <button class="ic" id="undo" data-i="undo" title="撤销 (Ctrl+Z)" disabled></button>
+            <button class="ic" id="redo" data-i="redo" title="重做 (Ctrl+Y)" disabled></button>
+            <button id="pasteAt" class="bare" title="粘贴到播放头 (Ctrl+V)" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 5H5v16h14V5h-3M8 3h8v5H8zM8 12h8M8 16h6" /></svg
+              >粘贴
+            </button>
+          </div>
+          <span class="sep lg"></span>
+          <button class="bare sm" id="start" data-i="pin">定位按钮</button>
+          <div class="grow"></div>
+          <div class="row tight">
+            <button class="ic" id="less" data-i="minus" title="缩小"></button>
+            <button class="bare mono" id="scale" title="恢复方块大小">100%</button>
+            <button class="ic" id="more" data-i="plus" title="放大"></button>
+            <button class="bare md" data-i="fit" id="fit" title="查看全图">全图</button>
+            <button id="panelToggle" title="收起右侧面板" class="ic" data-i="panel"></button>
+          </div>
+        </nav>
+
+        <dialog class="modal simpleModal" id="busyEdit">
+          <div class="row"><strong class="grow">重新布线中…</strong><button id="abortEdit">取消</button></div>
+        </dialog>
+        <div id="area">
+          <canvas id="grid" tabindex="0" aria-label="红石方块编辑画布"></canvas>
+          <div id="canvasMenu" popover="auto" role="group" aria-label="画布操作">
+            <button class="bare" id="menuPaste">粘贴到播放头<kbd>Ctrl V</kbd></button>
+            <button class="bare" id="menuAll">全选音符<kbd>Ctrl A</kbd></button>
+          </div>
+          <canvas id="lift" hidden></canvas>
+          <div id="inkTip" hidden></div>
+          <div id="rulerTip" hidden></div>
+
+          <div id="balloon" role="dialog" aria-label="调整音符盒" hidden>
+            <i id="arrow"></i>
+            <div class="row head">
+              <canvas id="blockIcon"></canvas>
+              <b id="popTitle">音符盒</b>
+              <small class="grow" id="popId"></small>
+              <button id="audNote" class="ic" data-i="sound" title="试听"></button>
+              <button id="closePop" class="ic" data-i="close" title="关闭 (Esc)"></button>
+            </div>
+            <div id="groupPitch" hidden>
+              <div class="field">
+                <label for="popInst">乐器</label
+                ><select id="popInst"></select>
+              </div>
+              <div id="pitchModes" role="group" aria-label="批量调音方式">
+                <button id="shiftMode" aria-pressed="true">整体移调</button>
+                <button id="levelMode" aria-pressed="false">统一档位</button>
+              </div>
+              <div id="popMoves"></div>
+              <div id="popKeys" class="keys" hidden></div>
+              <select id="popLevel" aria-label="统一调音档位" hidden></select>
+              <small id="popRange"></small>
+              <div class="row" id="popActions">
+                <button class="bare" id="popRevert">还原</button>
+                <span class="grow"></span>
+                <button class="bare" id="popCopy">复制</button>
+                <button class="bare" id="popDelete">删除所选</button>
+              </div>
+            </div>
+            <div id="repeaterPop" hidden>
+              <div id="repSteps" role="group" aria-label="选择中继器档位">
+                <button type="button" data-delay="1">1 档</button>
+                <button type="button" data-delay="2">2 档</button>
+                <button type="button" data-delay="3">3 档</button>
+                <button type="button" data-delay="4">4 档</button>
+              </div>
+              <small id="repInfo"></small>
+              <p class="repHint">像原版一样仅改变本轨下游触发时间</p>
             </div>
           </div>
-          <button type="button" class="pill-tag" id="btnOpenRepo">打开</button>
+          <div id="tip" hidden></div>
+        </div>
+
+        <div class="strip">
+          <span class="lg" id="toolHint">拖动空白框选　双击调音　右键菜单</span>
+          <div class="grow"></div>
+          <span id="coords" class="mono"></span><button id="pulseInfo" class="bare"></button>
+        </div>
+
+        <div class="transport">
+          <time id="time" class="mono">00:00.0</time>
+          <small id="duration" class="mono mut sm"></small>
+          <span class="sep sm"></span>
+          <button class="bare on" id="follow" data-i="follow">跟随播放</button>
+          <div class="row" id="player">
+            <button id="prev" class="ic" data-i="prev" title="上一组音符"></button>
+            <button id="play" class="mcPlay smBtn" aria-label="播放" disabled></button>
+            <button id="next" class="ic" data-i="next" title="下一组音符"></button>
+            <button id="stop" data-i="stop" class="ic" title="回到开头"></button>
+            <button class="ic md" id="loop" data-i="loop" title="循环播放"></button>
+          </div>
+          <div class="grow"></div>
+          <select id="speed" aria-label="播放速度">
+            <option>0.5×</option>
+            <option>0.75×</option>
+            <option selected>1×</option>
+            <option>1.5×</option>
+            <option>2×</option>
+          </select>
+          <button id="mute" class="ic" data-i="sound" title="静音"></button>
+          <input id="volume" type="range" min="0" max="100" value="55" aria-label="音量" />
+        </div>
+
+        <div class="overview">
+          <div class="row">
+            <b class="ovTitle">时间线</b>
+            <small id="bpm" class="mono"></small>
+            <div class="grow"></div>
+            <small>拖动播放头定位　·　空格暂停</small>
+          </div>
+          <div id="scrub">
+            <canvas id="map"></canvas>
+            <div id="mapTip" hidden></div>
+          </div>
         </div>
       </div>
-    </div>
 
-    <!-- Developer mode: off by default, remembered per profile. -->
-    <button type="button" id="devToggle" class="dev-pill" hidden>DEV</button>
-    <aside id="devDock" class="dev-dock" hidden aria-label="开发者模式">
-      <div class="dev-dock-head">
-        <span class="dev-title">开发者模式</span>
-        <button type="button" id="btnDevRefresh" class="pill-tag dev-mini">刷新</button>
-        <button type="button" id="btnDevCopy" class="pill-tag dev-mini">复制</button>
-        <button type="button" id="btnDevSave" class="pill-tag dev-mini">保存 JSON</button>
-        <button type="button" id="btnDevClose" class="win-btn" aria-label="关闭诊断面板">×</button>
-      </div>
-      <nav class="dev-tabs" aria-label="诊断视图">
-        <button type="button" class="dev-tab active" data-dev-tab="state">状态</button>
-        <button type="button" class="dev-tab" data-dev-tab="smart">智能</button>
-        <button type="button" class="dev-tab" data-dev-tab="result">结果</button>
-        <button type="button" class="dev-tab" data-dev-tab="log">日志</button>
-      </nav>
-      <div class="dev-body"><pre id="devOutput" class="dev-pre"></pre></div>
-      <div class="dev-foot">
-        <button type="button" id="btnDevPlan" class="pill-tag dev-mini">重测智能</button>
-        <button type="button" id="btnDevCheck" class="pill-tag dev-mini">跑检查</button>
-        <span id="devStatus">0 条日志</span>
-        <span class="dev-hint">Ctrl+Shift+D 开关 · 数据只在本机</span>
-      </div>
-    </aside>
+      <aside>
+        <div class="row" id="sidehead">
+          <b id="sideTitle" class="grow">投影概览</b>
+          <button class="bare" id="back" hidden>返回概览　×</button>
+        </div>
 
-    <!-- Behaviour lives in app.js and reaches the main process only through window.musicbox. -->
-    <script type="module" src="app.js"></script>
+        <div id="batch" hidden>
+          <section>
+            <div class="row">
+              <strong id="batchCount" class="grow"></strong><button id="allNotes" class="link">全选</button>
+            </div>
+            <div id="spanLabel"></div>
+            <canvas id="batchMap"></canvas>
+          </section>
+          <section>
+            <h3>乐器</h3>
+            <select id="batchInst" class="wide" aria-label="批量更换乐器"></select>
+            <div class="row">
+              <h3 class="grow">移调</h3>
+              <small id="pitchLimits"></small>
+            </div>
+            <div id="moves">
+              <button data-move="-12">−12</button><button data-move="-1">−1</button
+              ><button data-move="1">+1</button><button data-move="12">+12</button>
+            </div>
+            <div class="row">
+              <h3 class="grow">移动</h3>
+              <button id="earlier" title="提前 0.1 秒 (Alt+←)">← 0.1 秒</button
+              ><button id="later" title="延后 0.1 秒 (Alt+→)">0.1 秒 →</button>
+            </div>
+            <div class="row">
+              <button class="wide" id="batchListen" data-i="sound">试听选段</button
+              ><button id="resetBatch" title="还原音高和乐器">还原</button>
+            </div>
+          </section>
+          <section>
+            <div class="row">
+              <button class="grow" id="copyBatch">复制</button><button class="grow" id="cutBatch">剪切</button
+              ><button class="grow" id="deleteBatch">删除</button>
+            </div>
+            <button id="repeatBatch" class="wide" title="紧接选段，保留节奏 (Ctrl+D)">紧接选段重复</button>
+            <button class="wide" id="pasteBatch" hidden>粘贴到播放头</button>
+            <p id="clipInfo" hidden></p>
+          </section>
+        </div>
+        <div id="project">
+          <section id="penPanel" hidden>
+            <div class="row"><b class="grow">铅笔</b><kbd>B</kbd></div>
+            <div id="penKinds" role="group" aria-label="添加方式">
+              <button data-pen="snap" aria-pressed="true">自动</button>
+              <button data-pen="chord" aria-pressed="false">和弦</button>
+              <button data-pen="push" aria-pressed="false">插入时间</button>
+            </div>
+            <p id="penHelp"></p>
+            <div id="stepLine" class="row">
+              <span class="grow">续写间隔</span><span id="stepDuration"></span>
+            </div>
+            <div id="penSteps" role="group" aria-label="续写间隔">
+              <button data-step="1">1 档</button><button data-step="2">2 档</button>
+              <button data-step="3">3 档</button><button data-step="4">4 档</button>
+            </div>
+          </section>
+
+          <section>
+            <div id="piece"></div>
+            <p id="description"></p>
+            <button id="sideReport" type="button" class="reportBar compact"></button>
+            <div class="field"><span>长 × 高 × 宽 (格)</span><b id="measure" class="mono"></b></div>
+            <div class="field"><span>方块总数</span><b id="blocks" class="mono"></b></div>
+            <div class="field"><span>启动方式</span><b id="launchMode">单按钮</b></div>
+            <div class="field" id="delayRow" hidden><span>接线延迟</span><b id="delaySeconds"></b></div>
+            <button class="wide" id="jumpStart" data-i="pin">定位启动按钮</button>
+          </section>
+
+          <section>
+            <h3>布线方式</h3>
+            <select id="layout" class="wide" aria-label="布线方案">
+              <option value="conveyor">石顶铺粉</option>
+              <option value="lateral">横向分支</option>
+            </select>
+            <p class="mt8">切换后重新排列电路，保留原曲节奏。</p>
+          </section>
+
+          <section>
+            <div class="row">
+              <h3 class="grow">按主线定位</h3>
+              <small id="laneNum"></small>
+            </div>
+            <div id="trackList"></div>
+          </section>
+
+          <details id="guide">
+            <summary>使用说明与快捷键</summary>
+            <p>
+              单击试听，双击调音，右键打开菜单。拖动空白处框选，按住空格或中键拖动画布。按 E 擦除音符盒，Ctrl
+              + Z 撤销。
+            </p>
+          </details>
+        </div>
+
+        <div id="inspect" hidden>
+          <section>
+            <div class="row hero">
+              <canvas id="tile" width="64" height="64"></canvas>
+              <div class="grow">
+                <h2 id="block">选择方块</h2>
+                <div id="ident"></div>
+                <div id="loc2"></div>
+              </div>
+            </div>
+            <div id="pitch">
+              <div class="field">
+                <span>乐器</span
+                ><select id="instrument" aria-label="当前音符盒乐器"></select>
+              </div>
+              <div class="field">
+                <span>音高</span>
+                <div class="row tight">
+                  <button id="down" class="ic" data-i="minus" title="降低半音"></button>
+                  <output id="note"></output>
+                  <button id="up" class="ic" data-i="plus" title="升高半音"></button>
+                </div>
+              </div>
+              <div id="keys" class="keys"></div>
+              <small id="tune"></small>
+              <div class="row" id="singleActions">
+                <button class="bare" id="revert">还原</button>
+                <span class="grow"></span>
+                <button class="bare" id="popCopyOne">复制</button>
+                <button class="bare" id="popDeleteOne">删除</button>
+              </div>
+            </div>
+            <div id="props"></div>
+          </section>
+
+          <section id="chord">
+            <div class="row">
+              <h3 id="moment">同刻发声</h3>
+              <div class="grow"></div>
+              <button class="link" data-i="sound" id="hear">听和弦</button>
+            </div>
+            <div class="mini" id="group"></div>
+            <div class="row soloActions">
+              <button id="copyOne">复制</button><button id="removeOne">删除</button>
+            </div>
+            <button class="wide mt10" id="editCurrent">调整音符盒</button>
+            <div class="field"><span>触发时间</span><b class="mono" id="when"></b></div>
+            <div class="field"><span>所在主线</span><button class="link" id="root">定位驱动</button></div>
+          </section>
+
+          <section id="trace">
+            <div class="row">
+              <h3>主线追踪</h3>
+              <div class="grow"></div>
+              <span class="accent mono" id="trackId"></span>
+            </div>
+            <div class="field"><span>信号到达</span><b class="mono" id="signal"></b></div>
+            <div class="row mt10">
+              <button class="grow" id="before">← 前一格</button>
+              <button class="grow" id="after">后一格 →</button>
+            </div>
+            <button class="link mt8" id="goTime">从这一刻播放</button>
+          </section>
+
+          <section>
+            <div class="row sectionTitle">
+              <h3>垂直结构</h3>
+              <div class="grow"></div>
+              <small>从上到下</small>
+            </div>
+            <div id="layers"></div>
+          </section>
+
+          <section>
+            <h3>操作提示</h3>
+            <p class="mt8" id="hint"></p>
+            <button id="nextnote" class="link mt6">定位后续音符 →</button>
+          </section>
+        </div>
+      </aside>
+    </main>
+
+    <footer>
+      <span id="state">● 就绪</span>
+      <span id="stats"></span>
+      <span id="total" class="sm"></span>
+      <div class="grow"></div>
+      <span class="sm">Minecraft Java 版　·　.litematic</span>
+    </footer>
+
+    <dialog id="sounds" class="modal" aria-labelledby="soundTitle">
+      <div class="mixhead">
+        <h2 id="soundTitle">原版音符盒</h2>
+        <button class="ic" id="exitSounds" data-i="close" aria-label="关闭"></button>
+      </div>
+      <div id="pads" class="mixscroll"></div>
+      <div class="mixfoot">
+        <label for="padPitch">音高</label>
+        <input class="grow" id="padPitch" type="range" min="0" max="24" value="12" />
+        <output id="padPitchLabel">12</output>
+        <button id="padReset" class="bare">重置</button>
+      </div>
+    </dialog>
+
+    <dialog id="mixer" class="modal">
+      <div class="mixhead">
+        <div id="mixTabs" role="tablist">
+          <button id="tabTracks" role="tab" data-i="note">音轨与乐器</button>
+          <button id="tabPrefs" role="tab" data-i="layers">生成设置</button>
+        </div>
+        <button id="dismiss" class="ic" data-i="close" aria-label="关闭"></button>
+      </div>
+
+      <div class="mixscroll" id="trackPane">
+        <div class="mixfield">
+          <div class="mixItem">
+            <label for="instrumentMode">乐器方案</label>
+            <select id="instrumentMode">
+              <option value="native">原版乐器</option>
+              <option value="auto">智能推荐</option>
+              <option value="extended">扩展钢琴音域</option>
+            </select>
+          </div>
+          <div class="mixItem">
+            <label for="transposeSemitones">整体移调</label>
+            <div class="row tight">
+              <button type="button" class="stepBtn" data-shift="-12">-12</button>
+              <button type="button" class="stepBtn" data-shift="-1">-1</button>
+              <input id="transposeSemitones" type="number" min="-48" max="48" value="0" />
+              <button type="button" class="stepBtn" data-shift="1">+1</button>
+              <button type="button" class="stepBtn" data-shift="12">+12</button>
+              <span class="mut">半音</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mixfield">
+          <div class="mixItem">
+            <label for="leadTrackIndex">主旋律</label>
+            <select id="leadTrackIndex"></select>
+          </div>
+          <div class="mixItem">
+            <input id="sample" type="checkbox" />
+            <label for="sample">钢琴采样</label>
+          </div>
+        </div>
+
+        <div class="mixbar">
+          <b id="selectedCount"></b>
+          <button type="button" id="allTracks">全选</button>
+          <button type="button" id="invertTracks">反选</button>
+          <button type="button" id="clearVoices">恢复推荐</button>
+        </div>
+        <div id="mixRows"></div>
+        <p id="mixHelp">点击 ▶ 单独试听该轨。手动指定的乐器优先于整体方案。</p>
+      </div>
+
+      <div class="mixscroll" id="prefPane" hidden>
+        <div class="prefRow">
+          <label for="preset">生成预设</label>
+          <select id="preset">
+            <option value="">自定义</option>
+            <option value="native">原版多乐器</option>
+            <option value="auto">智能推荐</option>
+            <option value="piano">钢琴演奏</option>
+            <option value="compact">紧凑布局</option>
+            <option value="show">分轨展示</option>
+          </select>
+        </div>
+        <div class="prefRow">
+          <label for="commandPlayback">生成方式</label>
+          <select id="commandPlayback">
+            <option value="false">红石电路</option>
+            <option value="true">命令方块</option>
+          </select>
+        </div>
+
+        <div id="redPrefs">
+          <h3>红石布线</h3>
+          <div class="prefRow">
+            <label for="merge">音轨合并</label>
+            <select id="merge">
+              <option value="auto">智能推荐</option>
+              <option value="same">同乐器合并</option>
+              <option value="force">全曲一条主线</option>
+              <option value="off">各自独立</option>
+            </select>
+          </div>
+          <div class="prefRow">
+            <label for="redstoneLayout">和弦排列</label>
+            <select id="redstoneLayout">
+              <option value="conveyor">石顶铺粉</option>
+              <option value="lateral">横向分支</option>
+            </select>
+          </div>
+          <div class="prefRow">
+            <label for="autoWire">自动接线</label>
+            <input type="checkbox" id="autoWire" />
+          </div>
+          <p id="wireHint">使用一个石质按钮同时启动各轨。</p>
+          <div class="prefRow">
+            <label for="centerLead">主旋律居中</label>
+            <input type="checkbox" id="centerLead" />
+          </div>
+          <div class="prefRow">
+            <label for="annotateLanes">添加注释牌</label>
+            <input type="checkbox" id="annotateLanes" />
+          </div>
+
+          <details>
+            <summary>高级布线</summary>
+            <div class="prefRow">
+              <label for="laneSharing">稀疏轨道共享线路</label>
+              <input type="checkbox" id="laneSharing" />
+            </div>
+            <div class="prefRow">
+              <label for="laneShareSparseBelow">稀疏轨阈值（音符数）</label>
+              <input id="laneShareSparseBelow" type="number" min="1" max="500" />
+            </div>
+            <div class="prefRow">
+              <label for="laneRide">允许借道取电</label>
+              <input type="checkbox" id="laneRide" />
+            </div>
+            <div class="prefRow">
+              <label for="dMax">最大分支距离（格）</label>
+              <input id="dMax" type="number" min="1" max="14" />
+            </div>
+          </details>
+        </div>
+
+        <div id="cmdPrefs" hidden>
+          <div class="prefRow">
+            <label for="commandChainBudget">命令链预算</label>
+            <input id="commandChainBudget" type="number" min="1" max="65536" />
+          </div>
+          <p>需要命令权限。命令投影可直接试听与导出，不提供红石画布。</p>
+        </div>
+
+        <h3>播放与导出</h3>
+        <div class="prefRow">
+          <label for="outOfRange">超出音域</label>
+          <select id="outOfRange">
+            <option value="warn">按八度移回</option>
+            <option value="clamp">取最近音高</option>
+            <option value="drop">跳过超域音</option>
+          </select>
+        </div>
+        <div class="prefRow">
+          <label for="baseTps">基准 TPS</label>
+          <input id="baseTps" type="number" min="1" max="100" />
+        </div>
+        <div class="prefRow">
+          <label for="author">投影作者</label>
+          <input id="author" maxlength="80" placeholder="MusicboxMC" />
+        </div>
+
+        <button type="button" id="resetPrefs" class="bare">恢复默认设置</button>
+      </div>
+
+      <div class="mixfoot">
+        <div id="measureMix" aria-live="polite"></div>
+        <div class="mixbuttons">
+          <button type="button" id="previewMix">▶ 试听</button>
+          <button type="button" id="cancelMix" class="bare">取消</button>
+          <button type="button" id="applyMix" class="gold">应用</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="steps" class="modal reviewModal" aria-labelledby="stepsTitle">
+      <div class="mixhead">
+        <h2 id="stepsTitle">在游戏里播放</h2>
+        <button id="stepsClose" class="ic" data-i="close" aria-label="关闭"></button>
+      </div>
+      <div class="mixscroll">
+        <div id="stepName"></div>
+        <ol>
+          <li>
+            <b>放好投影文件</b>
+            <p>
+              把下载的 .litematic 放进当前游戏目录的
+              <code>schematics</code> 文件夹。开启版本隔离时，请用对应版本的目录。
+            </p>
+          </li>
+          <li>
+            <b>在世界里搭建</b>
+            <p>
+              用装有 Litematica 的 Java 版进入世界。默认按
+              M，选择「加载原理图」，找到文件并放置。投影只是轮廓，还要照着搭建，或在有权限的创造世界里粘贴。
+            </p>
+          </li>
+          <li>
+            <b id="stepStart"></b>
+            <p id="stepTip"></p>
+          </li>
+        </ol>
+        <p id="stepPack" hidden>这首曲子使用扩展钢琴，建议在游戏中启用配套资源包。</p>
+      </div>
+      <div class="mixfoot">
+        <button id="showSaved" hidden data-i="folder">打开所在文件夹</button
+        ><button id="stepsDone" class="gold">知道了</button>
+      </div>
+    </dialog>
+    <dialog
+      id="audioHint"
+      class="modal simpleModal"
+      aria-labelledby="audioTitle"
+      aria-describedby="audioReason"
+    >
+      <div class="row">
+        <h2 id="audioTitle" class="grow">请使用 MIDI 乐谱</h2>
+        <button class="ic" id="audioClose" data-i="close" aria-label="关闭"></button>
+      </div>
+      <div class="audioBody">
+        <p id="audioReason">MP3 是录音，音符盒需要记录音符和节奏的乐谱。<br />请选择 .mid 或 .midi 文件。</p>
+        <h3>试试在浏览器或 MidiShow 搜索</h3>
+        <div id="scoreTerms"></div>
+        <p id="copyStatus" role="status">想听鼓点和伴奏，优先试试「多轨」。</p>
+      </div>
+      <div class="row mt14">
+        <button class="bare" id="audioBack">返回</button>
+        <button class="gold" id="pickMidiInstead">选择 MIDI 文件</button>
+      </div>
+      <input id="midiOnly" type="file" accept=".mid,.midi" hidden />
+    </dialog>
+    <dialog id="review" class="modal reviewModal">
+      <div class="mixhead">
+        <div class="row tightRow">
+          <span id="reviewBadge" class="reviewIco" aria-hidden="true"></span>
+          <h2 id="reviewTitle">检查投影</h2>
+        </div>
+        <button id="reviewClose" class="ic" data-i="close" aria-label="关闭"></button>
+      </div>
+      <div class="mixscroll" id="issues"></div>
+      <div class="mixfoot">
+        <a id="reviewPack" class="bare packLink" download="MusicboxMC-piano.zip" hidden data-i="download"
+          >下载钢琴资源包</a
+        >
+        <div class="mixbuttons">
+          <button type="button" id="reviewCancel" class="bare">返回</button>
+          <button type="button" id="reviewEdit">调整设置</button>
+          <button type="button" id="reviewSave" class="gold">确认导出</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="box" class="modal simpleModal" aria-labelledby="dialogTitle" aria-describedby="message">
+      <div class="row">
+        <h2 id="dialogTitle">提示</h2>
+        <div class="grow"></div>
+        <button class="ic" id="close" data-i="close" aria-label="关闭"></button>
+      </div>
+      <p id="message"></p>
+      <div class="row mt14">
+        <a class="bare packLink" id="pack" download="MusicboxMC-piano.zip" hidden data-i="download"
+          >下载钢琴资源包</a
+        >
+        <div class="grow"></div>
+        <button class="gold" id="ok">确认</button><button class="gold" id="pickScore" hidden>选择乐谱</button>
+      </div>
+    </dialog>
+
+    <div role="status" id="notice" hidden></div>
+
+    <button id="devToggle" class="dev-pill" hidden>DEV</button>
+    <section id="devDock" hidden aria-label="开发者模式">
+      <div class="row">
+        <b>开发者模式</b><span class="grow"></span><button id="btnDevRefresh">刷新</button>
+        <button id="btnDevCopy">复制</button><button id="btnDevSave">保存 JSON</button>
+        <button id="btnDevClose" class="ic" data-i="close" aria-label="收起"></button>
+      </div>
+      <div class="row">
+        <button data-dev-tab="state">状态</button><button data-dev-tab="smart">智能</button>
+        <button data-dev-tab="result">结果</button><button data-dev-tab="log">日志</button>
+      </div>
+      <pre id="devOutput"></pre>
+      <div class="row">
+        <button id="btnDevPlan">重测智能</button><button id="btnDevCheck">跑检查</button
+        ><small id="devStatus"></small>
+      </div>
+    </section>
+    <!-- STUDIO_ASSETS -->
+    <script type="module" src="./app.js"></script>
   </body>
 </html>

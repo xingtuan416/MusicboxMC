@@ -39,7 +39,11 @@ export function toRegionData(slices: ReturnType<typeof sliceRegions>): RegionDat
 }
 
 /** The preview layers by block type: wire / note blocks / floor. */
-export function buildPreview(slices: ReturnType<typeof sliceRegions>, topDown = false): PreviewData {
+export function buildPreview(
+  slices: ReturnType<typeof sliceRegions>,
+  topDown = false,
+  boundsOnly = false,
+): PreviewData {
   if (slices.length === 0) return EMPTY_PREVIEW;
 
   let minX = Number.POSITIVE_INFINITY;
@@ -58,6 +62,11 @@ export function buildPreview(slices: ReturnType<typeof sliceRegions>, topDown = 
   }
   const width = maxX - minX;
   const depth = maxZ - minZ;
+
+  // The editor indexes the full circuit in its own coordinate system.
+  // Do not create another set of sparse layer maps just to obtain its bounds.
+  if (boundsOnly)
+    return { ...EMPTY_PREVIEW, size: { x: width, y: maxY - minY, z: depth }, origin: { x: minX, z: minZ } };
 
   // Store only occupied grid cells. Keys are row-major: z * width + x.
   const wireCells: Record<number, string> = {};

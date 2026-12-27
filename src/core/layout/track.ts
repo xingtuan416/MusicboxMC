@@ -241,6 +241,7 @@ export function buildTrack(opts: BuildTrackOptions): {
       : opts.resolve({ slot: 'noteBase', trackIndex: opts.trackIndex, instrument: n.instrument });
     placements.push(place({ x, y: opts.config.floorY, z }, plainBlock(base)));
     return {
+      ...(n.source.fixed ? { uid: n.source.fixed.uid } : {}),
       notePos,
       blockPos: { x, y: opts.config.floorY, z },
       note: n.note,

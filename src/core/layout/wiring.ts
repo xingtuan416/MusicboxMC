@@ -120,20 +120,35 @@ function completeEmptyAxes(sides: Record<Horizontal, Side>): void {
  * alone.
  */
 export function applyWireConnections(placements: BlockPlacement[]): void {
-  const byPos = new Map<string, BlockPlacement>();
+  // Avoid allocating coordinate strings for every neighbour of every dust cell.
+  // Nested numeric keys also work for negative coordinates and raised branches.
+  const layers = new Map<number, Map<number, Map<number, BlockPlacement>>>();
   for (const placement of placements) {
-    byPos.set(`${placement.pos.x},${placement.pos.y},${placement.pos.z}`, placement);
+    const { x, y, z } = placement.pos;
+    let layer = layers.get(y);
+    if (!layer) {
+      layer = new Map();
+      layers.set(y, layer);
+    }
+    let row = layer.get(z);
+    if (!row) {
+      row = new Map();
+      layer.set(z, row);
+    }
+    row.set(x, placement);
   }
 
   for (const wire of placements) {
     if (wire.block !== 'minecraft:redstone_wire') continue;
 
+    const layer = layers.get(wire.pos.y)!;
+    const below = layers.get(wire.pos.y - 1);
     const sides = {} as Record<Horizontal, Side>;
     for (const direction of DIRECTIONS) {
       const x = wire.pos.x + direction.dx;
       const z = wire.pos.z + direction.dz;
-      const neighbour = byPos.get(`${x},${wire.pos.y},${z}`);
-      const belowNeighbour = byPos.get(`${x},${wire.pos.y - 1},${z}`);
+      const neighbour = layer.get(z)?.get(x);
+      const belowNeighbour = below?.get(z)?.get(x);
       sides[direction.name] = sideFor(neighbour, belowNeighbour, direction.name);
     }
     completeEmptyAxes(sides);

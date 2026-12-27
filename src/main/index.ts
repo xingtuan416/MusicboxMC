@@ -9,13 +9,14 @@ import {
   shell,
   type IpcMainInvokeEvent,
 } from 'electron';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, parse } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { copyFileSync, existsSync, lstatSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { allowedExternalUrl } from './externalLink';
 import { getAuditionSamples } from './auditionSamples';
 import type { GenerateOptions, GenerationStage } from './types';
 import { SongTasks } from './songTasks';
+import { StudioFiles } from './studioFiles';
 import { sourceRevision } from './sourceRevision';
 import { describeCoreError } from './messages';
 import { resolveRendererPath } from './rendererPath';
@@ -117,7 +118,7 @@ function serveRenderer(): void {
     const headers = new Headers(response.headers);
     headers.set(
       'Content-Security-Policy',
-      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+      "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
     );
     return new Response(response.body, { status: response.status, headers });
   });
@@ -180,6 +181,7 @@ function localShellPath(path: unknown): path is string {
 }
 
 function registerIpc(): void {
+  const studio = new StudioFiles();
   const savedPaths = new Set<string>();
   const rememberSavedPath = (path: string): void => {
     savedPaths.add(path);
@@ -208,11 +210,17 @@ function registerIpc(): void {
     });
   };
 
-  handle('audition:samples', (_event, instruments: unknown) =>
+  handle('audition:samples', (_event, instruments: unknown, download: unknown) =>
     getAuditionSamples(
       instruments,
       join(app.getPath('appData'), '.minecraft', 'assets'),
       join(app.getPath('userData'), 'note-samples'),
+      process.env.MINECRAFT_HOME
+        ? join(process.env.MINECRAFT_HOME, 'assets')
+        : process.platform === 'win32'
+          ? join(parse(app.getPath('home')).root, 'minecraft', '.minecraft', 'assets')
+          : undefined,
+      download === true,
     ),
   );
 
@@ -231,9 +239,51 @@ function registerIpc(): void {
 
   // The same revision checks apply to the built-in score as to a chosen file.
   // The revision guard needs real, stable filesystem metadata across main and worker threads.
-  handle('song:demo-path', () =>
-    assertFile(join(app.isPackaged ? process.resourcesPath : ASSETS_DIR, 'redstone-overture.mid')),
-  );
+  const demoPath = () =>
+    assertFile(join(app.isPackaged ? process.resourcesPath : ASSETS_DIR, 'redstone-overture.mid'));
+  handle('song:demo-path', demoPath);
+  handle('studio:demo', () => {
+    const path = demoPath();
+    const token = studio.register(path);
+    const bytes = Uint8Array.from(readFileSync(path));
+    studio.verify(token);
+    return { token, bytes };
+  });
+  handle('studio:bind', (_event, path: unknown) => studio.register(assertFile(path)));
+  handle('studio:check', (_event, token: unknown) => studio.verify(token));
+  handle('studio:project', async (_event, name: unknown, bytes: unknown) => {
+    if (!win || win.isDestroyed()) return null;
+    if (
+      !(bytes instanceof Uint8Array) ||
+      bytes.length > 80 * 1024 * 1024 ||
+      bytes.length < 32 ||
+      !Buffer.from(bytes.subarray(0, 48)).toString().startsWith('{"format":"MusicboxMC","version":')
+    ) {
+      throw new Error('工程数据无效。');
+    }
+    const label =
+      typeof name === 'string'
+        ? basename(name)
+            .replace(/\.musicbox$/i, '')
+            .slice(0, 150)
+        : '未命名乐谱';
+    const picked = await dialog.showSaveDialog(win, {
+      title: '另存为 MusicboxMC 工程',
+      defaultPath: label + '.musicbox',
+      filters: [{ name: 'MusicboxMC 工程', extensions: ['musicbox'] }],
+    });
+    if (picked.canceled || !picked.filePath) return null;
+    if (!picked.filePath.toLowerCase().endsWith('.musicbox'))
+      throw new Error('请选择 .musicbox 工程文件名。');
+    const grant = grantOutput(picked.filePath);
+    writeSelectedOutput(resolveOutput(grant.token)!, bytes);
+    return grant.path;
+  });
+  handle('studio:save', (_event, token: unknown, grant: unknown, bytes: unknown) => {
+    const path = studio.save(token, grant, bytes);
+    rememberSavedPath(path);
+    return path;
+  });
 
   // Hand the user a copy of the bundled resource pack. Nothing else reads it.
   handle('dialog:save-resource-pack', async () => {

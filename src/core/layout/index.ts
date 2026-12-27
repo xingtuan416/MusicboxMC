@@ -380,20 +380,25 @@ const MIN_RIDE_HEAD = 24;
 /** Cells the lanes above already occupy, seen by the tap search. */
 interface LaneCells {
   /** Every occupied X/Z column, at any Y: a corridor may only use a column that is free. */
-  used: Set<string>;
+  used: Map<number, Set<number>>;
   /** Repeater columns: a repeater beside a corridor repeater would lock it. */
-  diodes: Set<string>;
+  diodes: Map<number, Set<number>>;
 }
 
-function laneCellKey(x: number, z: number): string {
-  return `${x},${z}`;
+function rememberCell(rows: Map<number, Set<number>>, x: number, z: number) {
+  let row = rows.get(z);
+  if (!row) {
+    row = new Set<number>();
+    rows.set(z, row);
+  }
+  row.add(x);
 }
 
 /** Record a finished lane so later lanes can tap it without crossing its blocks. */
 function rememberLane(track: TrackSkeleton, cells: LaneCells): void {
   for (const entry of track.placements) {
-    cells.used.add(laneCellKey(entry.pos.x, entry.pos.z));
-    if (entry.block === 'minecraft:repeater') cells.diodes.add(laneCellKey(entry.pos.x, entry.pos.z));
+    rememberCell(cells.used, entry.pos.x, entry.pos.z);
+    if (entry.block === 'minecraft:repeater') rememberCell(cells.diodes, entry.pos.x, entry.pos.z);
   }
 }
 
@@ -492,37 +497,37 @@ function chooseRide(
   for (const host of tracks) {
     if (!host.line || host.line.length === 0) continue;
     const delta = zBase - host.zBase;
-    if (delta === 0) continue;
+    if (delta === 0 || Math.abs(delta) - 1 >= atRt) continue;
     // `facing` names the input side, so a host below means every repeater in the corridor
     // faces north (reads the row below it) and drives the row above it.
     const facing: 'north' | 'south' = delta > 0 ? 'north' : 'south';
     const step = delta > 0 ? 1 : -1;
     const corridor: number[] = [];
     for (let z = host.zBase + step; z !== zBase; z += step) corridor.push(z);
-    for (const cell of host.line) {
-      if (cell.kind !== 'dust') continue;
+    // Walk backward to find the rightmost viable tap early. Skip a candidate
+    // only if it cannot beat the best one, even for a non-monotonic host line.
+    const guestCells = cells.used.get(zBase);
+    for (let i = host.line.length - 1; i >= 0; i--) {
+      const cell = host.line[i]!;
+      if (cell.kind !== 'dust' || cell.x >= target) continue;
+      if (best && (cell.x < best.x || (cell.x === best.x && corridor.length >= best.corridor.length)))
+        continue;
       // One repeater per crossed row: each adds its own delay before the guest sees it.
       const prevRt = cell.rt + corridor.length;
       if (prevRt >= atRt) continue;
-      if (cells.used.has(laneCellKey(cell.x, zBase))) continue;
+      if (guestCells?.has(cell.x)) continue;
+      const footprint = groupFootprint(atRt - prevRt, false, 1, branchReach);
+      if (footprint.firstSlotCap < 0 || cell.x + 1 + footprint.noteOffset > target) continue;
       let clear = true;
       for (const z of corridor) {
-        if (
-          cells.used.has(laneCellKey(cell.x, z)) ||
-          cells.diodes.has(laneCellKey(cell.x - 1, z)) ||
-          cells.diodes.has(laneCellKey(cell.x + 1, z))
-        ) {
+        const diodes = cells.diodes.get(z);
+        if (cells.used.get(z)?.has(cell.x) || diodes?.has(cell.x - 1) || diodes?.has(cell.x + 1)) {
           clear = false;
           break;
         }
       }
       if (!clear) continue;
-      const footprint = groupFootprint(atRt - prevRt, false, 1, branchReach);
-      if (footprint.firstSlotCap < 0 || cell.x + 1 + footprint.noteOffset > target) continue;
-      // Latest cell wins; at equal x the shorter corridor wins because it is fewer blocks.
-      if (!best || cell.x > best.x || (cell.x === best.x && corridor.length < best.corridor.length)) {
-        best = { x: cell.x, hostZ: host.zBase, prevRt, hostTrackIndex: host.trackIndex, corridor, facing };
-      }
+      best = { x: cell.x, hostZ: host.zBase, prevRt, hostTrackIndex: host.trackIndex, corridor, facing };
     }
   }
   return best;
@@ -553,7 +558,7 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
       if (!Number.isSafeInteger(tick) || tick < 0) {
         throw coreError('LAYOUT_INVALID_TICK', { track: t.index, timeSec: n.timeSec });
       }
-      return { tick, midi: n.midi };
+      return { tick, midi: n.midi, fixed: n.fixed };
     });
     const assignment = assignments[t.index];
     const voicing: TrackVoicing = assignment?.voicing ?? { kind: 'pitch' };
@@ -749,7 +754,7 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
   let maxTick = 0;
   let blockBudget = MAX_LAYOUT_BLOCKS;
   // The tap search needs the columns the lanes above already occupy, heads included.
-  const laneCells: LaneCells = { used: new Set(), diodes: new Set() };
+  const laneCells: LaneCells = { used: new Map(), diodes: new Map() };
 
   for (const input of orderedInputs) {
     const { index } = input;
@@ -831,7 +836,7 @@ export function layout(song: SongModel, opts: LayoutOptions = {}): LayoutResult 
       rangeShiftTotal.maxSemitones = Math.max(rangeShiftTotal.maxSemitones, laneShift.maxSemitones);
       tracks.push(track);
       blockBudget -= track.placements.length;
-      rememberLane(track, laneCells);
+      if (opts.laneRide === true) rememberLane(track, laneCells);
       for (const p of pl) {
         placed.push({ trackIndex: index, zBase, ...p });
         maxTick = Math.max(maxTick, p.actual);

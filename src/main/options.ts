@@ -1,6 +1,7 @@
 import { DEFAULT_COMMAND_CHAIN_BUDGET } from '../core/command';
 import type { BlockOverrides, BlockTable } from '../core/palette/blockTable';
 import type { PitchRegion } from '../core/palette/pitchMap';
+import { INSTRUMENTS, type NoteBlockInstrument } from '../core/palette/instruments';
 import { MAX_TRANSPOSE_SEMITONES, type GenerateOptions } from './types';
 
 const BLOCK_SLOTS: ReadonlyArray<keyof BlockTable> = ['wireSupport', 'noteBase', 'floor'];
@@ -21,6 +22,19 @@ export function sanitizeGenerateOptions(raw: unknown): GenerateOptions {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const input = raw as Record<string, unknown>;
   const options: GenerateOptions = {};
+  if (isRecord(input.instrumentOverrides)) {
+    const choices: NonNullable<GenerateOptions['instrumentOverrides']> = {};
+    let count = 0;
+    for (const [key, value] of Object.entries(input.instrumentOverrides)) {
+      const index = Number(key);
+      if (count === MAX_TRACK_KEYS) break;
+      if (!Number.isSafeInteger(index) || index < 0 || key !== String(index)) continue;
+      if (typeof value !== 'string' || (value !== 'piano' && !Object.hasOwn(INSTRUMENTS, value))) continue;
+      choices[index] = value as NoteBlockInstrument | 'piano';
+      count++;
+    }
+    if (count) options.instrumentOverrides = choices;
+  }
 
   if (input.instrumentMode === 'native' || input.instrumentMode === 'extended') {
     options.instrumentMode = input.instrumentMode;

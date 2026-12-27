@@ -6,127 +6,105 @@ const { mkdirSync, readFileSync } = require('node:fs');
 const assert = require('node:assert/strict');
 
 async function verify() {
-  const dir = resolve('out/web-check');
-  mkdirSync(dir, { recursive: true });
+  const output = resolve('out/web-check');
+  mkdirSync(output, { recursive: true });
   const browser = await chromium.launch({ channel: process.env.MUSICBOXMC_BROWSER || 'msedge' });
   try {
-    const page = await browser.newPage({ viewport: { width: 1366, height: 950 } });
+    const page = await browser.newPage({ viewport: { width: 1366, height: 900 }, acceptDownloads: true });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') errors.push(msg.text());
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
     });
     page.on('request', (request) => {
-      if (/^https?:/.test(request.url())) errors.push(request.url());
+      if (/^https?:/.test(request.url())) errors.push('Unexpected network request: ' + request.url());
     });
     await page.context().setOffline(true);
     const get = (selector) => page.locator(selector);
     const text = (selector) => get(selector).textContent();
-    const ready = async () => {
-      await get('#save[href]')
-        .waitFor({ timeout: 65000 })
-        .catch(async (error) => {
-          throw new Error(await text('#status'), { cause: error });
-        });
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-      console.log(await text('#source'), await text('#tempo'), await text('#dimensions'));
+    const waitReady = async (count) => {
+      await page.waitForFunction(
+        (n) => {
+          const status = document.querySelector('#stats')?.textContent || '';
+          return status.startsWith(n + ' 音符盒') && !document.querySelector('#advanced')?.disabled;
+        },
+        count,
+        { timeout: 15000 },
+      );
+      assert.equal(await page.evaluate(() => document.body.scrollWidth > innerWidth), false);
     };
-    async function download(selector, name) {
-      const [item] = await Promise.all([page.waitForEvent('download'), get(selector).click()]);
-      const path = resolve(dir, name);
+    const download = async (trigger, filename) => {
+      const [item] = await Promise.all([page.waitForEvent('download'), trigger()]);
+      const path = resolve(output, filename);
       await item.saveAs(path);
-      if (selector === '#save') {
-        assert.match(item.suggestedFilename(), /\.litematic$/);
-        const output = execFileSync('java', ['test/fixtures/VerifyLitematic.java', path], {
-          encoding: 'utf8',
-          maxBuffer: 8 * 1024 * 1024,
-        });
-        assert.match(output, /Version=6\b/);
-        assert.match(output, /MinecraftDataVersion=3700\b/);
-      }
-      return readFileSync(path);
-    }
+      return { item, path, bytes: readFileSync(path) };
+    };
+    const verifyLitematic = (path) => {
+      const report = execFileSync('java', ['test/fixtures/VerifyLitematic.java', path], {
+        encoding: 'utf8',
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      assert.match(report, /Version=6\b/);
+      assert.match(report, /MinecraftDataVersion=3700\b/);
+      return report;
+    };
+
     await page.goto(pathToFileURL(resolve('out/web/index.html')).href);
-    await ready();
-    assert.match(await text('#tempo'), /95 音/);
-    assert.equal(await get('#autoWire').isChecked(), true);
-    assert.match(await text('#dimensions'), /101 × 3 × 3.*371.*1 个按钮/);
-    assert.match(await text('#start'), /金块.*按钮/);
-    await page.screenshot({ path: resolve(dir, 'desktop.png'), fullPage: true });
-    assert.deepEqual(
-      await download('#score', 'demo.mid'),
-      readFileSync('test/fixtures/redstone-overture.mid'),
+    await page.click('#demo');
+    await waitReady(95);
+    assert.match(await text('#subline'), /红石音乐/);
+    await page.screenshot({ path: resolve(output, 'quick.png'), fullPage: true });
+
+    await page.click('#btnOpenSettings');
+    await get('#preferences[open]').waitFor();
+    assert.equal(await get('#closeSettings').isVisible(), true);
+    assert.match(await text('#aboutVersion'), /^0\.5\.\d+$/);
+    await download(() => get('#score').click(), 'demo.mid').then(({ bytes }) =>
+      assert.deepEqual(bytes, readFileSync('test/fixtures/redstone-overture.mid')),
     );
-    assert.deepEqual(
-      await download('#pack', 'pack.zip'),
-      readFileSync('assets/musicboxmc-piano-pack-1.20.4.zip'),
+    await download(() => get('#settingsPack').click(), 'pack.zip').then(({ bytes }) =>
+      assert.deepEqual(bytes, readFileSync('assets/musicboxmc-piano-pack-1.20.4.zip')),
     );
-    await download('#save', 'demo.litematic');
-    await get('#autoWire').uncheck();
-    await ready();
-    assert.match(await text('#dimensions'), /99 × 3 × 3.*368.*1 个供电点/);
-    assert.match(await text('#start'), /接上红石线/);
-    await get('#btnAudition').click();
-    await page.waitForFunction(() => Number(document.getElementById('auditionSeek').value) > 0.05);
-    await get('#shift').fill('49');
-    assert.equal(await get('#save').getAttribute('href'), null);
-    assert.equal(await get('#auditionPlayer').isHidden(), true);
-    assert.match(await text('#status'), /48/);
-    await get('#reset').click();
-    await ready();
-    assert.equal(await get('#autoWire').isChecked(), true);
-    await get('#advanced summary').click();
-    await get('#merge').selectOption('force');
-    await ready();
-    assert.match(await text('#dimensions'), /102 × 3 × 3.*373/);
-    await get('#layout').selectOption('lateral');
-    await ready();
-    assert.match(await text('#dimensions'), /102 × 2 × 4.*493/);
-    await get('#mode').selectOption('native');
-    await get('#backend').selectOption('command');
-    await get('#shift').fill('-2');
-    await ready();
-    assert.match(await text('#readyTitle'), /命令/);
-    assert.equal(await get('#layoutField').isHidden(), true);
-    assert.equal(await get('#autoWireField').isHidden(), true);
-    await download('#save', 'command.litematic');
+    await page.click('#closeSettings');
+    await get('#preferences[open]').waitFor({ state: 'hidden' });
+
+    await page.click('#quickExport');
+    await get('#review[open]').waitFor();
+    const projected = await download(() => get('#reviewSave').click(), 'demo.litematic');
+    assert.match(projected.item.suggestedFilename(), /\.litematic$/);
+    const demoReport = verifyLitematic(projected.path);
+    assert.match(demoReport, /minecraft:note_block/);
+    await get('#steps[open]').waitFor();
+    await page.click('#stepsDone');
+
+    await page.click('#newScore');
+    await page.waitForFunction(() => document.body.classList.contains('sketch'));
+    assert.equal(await get('#penSteps [data-step="1"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await text('#stepDuration'), '0.1 秒');
+    await page.click('#pencil');
+    const canvas = await get('#grid').boundingBox();
+    if (!canvas) throw new Error('Editor canvas is missing');
+    const x = canvas.x + canvas.width / 4;
+    const y = canvas.y + (canvas.height + 26) / 2;
+    await page.mouse.move(x, y);
+    await get('#inkTip:not(.wait):visible').waitFor();
+    await page.mouse.click(x, y);
+    await waitReady(1);
+    await page.waitForFunction(() => document.getElementById('pulseInfo')?.dataset.verified === 'true');
+    const project = await download(() => get('#saveProject').click(), 'blank.musicbox');
+    const document = JSON.parse(project.bytes.toString('utf8'));
+    assert.equal(document.spacing, 1);
+    assert.equal(document.notes.length, 1);
+    await get('#file').setInputFiles(project.path);
+    await waitReady(1);
+    await page.waitForFunction(() => document.getElementById('pulseInfo')?.dataset.verified === 'true');
     await page.setViewportSize({ width: 390, height: 844 });
-    await get('#file').setInputFiles('test/fixtures/happy-birthday-16.mid');
-    await ready();
-    assert.equal(await get('#trackList input').count(), 16);
-    assert.equal(await get('#backend').inputValue(), 'redstone');
-    await get('#trackList input').first().uncheck();
-    await ready();
-    assert.match(await text('#selection'), /15 \/ 16/);
-    await get('#demo').click();
-    await ready();
-    await page.screenshot({ path: resolve(dir, 'mobile.png'), fullPage: true });
-    for (const input of await get('#trackList input').all()) await input.uncheck();
-    assert.match(await text('#status'), /至少/);
-    assert.equal(await get('#save').getAttribute('href'), null);
-    await get('#all').click();
-    await ready();
-    await get('#file').setInputFiles({
-      name: 'invalid.mid',
-      mimeType: 'audio/midi',
-      buffer: Buffer.from('no'),
-    });
-    await page.waitForFunction(() => !document.getElementById('status').textContent.includes('正在处理'));
-    console.log('Invalid file:', await text('#status'));
-    assert.equal(await get('#save').getAttribute('href'), null);
-    await get('#demo').click();
-    await ready();
-    await get('#help').click();
-    await get('#instructions button').click();
-    await get('#credits').click();
-    assert.match(await text('#notices'), /MIT License/);
-    assert.deepEqual(
-      await download('#downloadSource', 'source.tar.gz'),
-      readFileSync('out/MusicboxMC-web-source.tar.gz'),
-    );
-    await get('#licenses button').click();
+    assert.equal(await page.evaluate(() => document.body.scrollWidth > innerWidth), false);
+    await page.screenshot({ path: resolve(output, 'mobile.png'), fullPage: true });
     assert.deepEqual(errors, []);
-    console.log('Offline web workflow and independent Java checks passed.');
+    console.log(
+      'Offline web launch, sample, settings, 16-instrument pack, checked export, 1-tick editor, project reopen and 390px layout passed.',
+    );
   } finally {
     await browser.close();
   }

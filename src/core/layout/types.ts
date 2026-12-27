@@ -8,6 +8,8 @@ export interface Vec3 {
 }
 
 export interface PlacedNote {
+  /** Stable across lane splitting and chord rearrangements in the editor. */
+  uid?: number;
   /** Note block position. */
   notePos: Vec3;
   /** Base block position, directly under the note block. */

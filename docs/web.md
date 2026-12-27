@@ -34,7 +34,7 @@ npm run build:web
 
 `web/worker.ts` 与桌面端共用 `src/main/pipeline.ts`，按一次选曲与设置生成试听和未压缩 NBT。网页用浏览器 gzip，桌面用 Node gzip。`scripts/build-web.mjs` 生成内嵌资源的单页，另将白名单内的构建输入打包。页面底部“开源许可”可以下载对应源码包，解压后运行上面的构建命令。
 
-`npm run verify:web` 需要 Edge 和可执行 `java` 的 JDK。可通过 `MUSICBOXMC_BROWSER` 设置 Playwright 浏览器通道，例如 `chrome`。脚本在断网环境检查试听、选轨、失效、重新导入、两种投影、资源包、样曲和源码下载，截图和校验文件保存在 `out/web-check/`。
+`npm run verify:web` 需要 Edge 和可执行 `java` 的 JDK。可通过 `MUSICBOXMC_BROWSER` 设置 Playwright 浏览器通道，例如 `chrome`。脚本在断网环境启动最新的单页网页，检查样曲和原版音效下载、投影 Java 校验、空白乐谱的 1 档默认值、工程保存与重新打开以及 390 px 布局。截图和校验文件保存在 `out/web-check/`。
 
 ## 官网发布与回退
 

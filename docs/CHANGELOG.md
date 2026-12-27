@@ -7,6 +7,21 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-27
+
+### Added
+
+- Open the shared desktop and browser studio to edit MIDI note blocks, track voices and generation options from one workspace.
+- Create and reopen portable .musicbox projects containing note edits, manual repeater delays and hand-drawn redstone paths.
+- Move and copy selected notes with a live redstone layout preview. Adjust individual repeater delays and draw powered redstone branches that add playable lanes.
+- Draw notes from blank scores with one-tick spacing, batch edit selections and erase complete strokes with one undo.
+
+### Fixed
+
+- Preserve a repeater-edited score's base timing and repeater overrides when changing the redstone layout.
+- Warn before generation settings would replace manual note, repeater or redstone edits.
+- Keep the web release verification, project reopening and responsive layout checks aligned with the current shared studio.
+
 ## [0.5.0] - 2026-12-26
 
 ### Added
@@ -526,7 +541,9 @@ First release. Windows x64, Electron 33.
 - Pure TypeScript NBT codec and Litematica bit packing; output is a Java 1.20.4
   `.litematic` that Litematica loads directly.
 
-[Unreleased]: https://github.com/xingtuan416/MusicboxMC/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/xingtuan416/MusicboxMC/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.1
+[0.5.0]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.0
 [0.5.0]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.0
 [0.4.8]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.8
 [0.4.7]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.7

@@ -176,6 +176,8 @@ export interface GenerateOptions {
    * instrument. `extendedRange` remains as a compatibility alias.
    */
   instrumentMode?: InstrumentMode;
+  /** Explicit track choices take precedence over automatic voicing and merging. */
+  instrumentOverrides?: Record<number, NoteBlockInstrument | 'piano'>;
   /**
    * Legacy alias: `false` means native mode, `true`/omitted means extended mode.
    *

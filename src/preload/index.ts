@@ -44,6 +44,11 @@ export type WindowAction = 'minimize' | 'maximize' | 'close';
  * process can only send a path string back.
  */
 export interface MusicboxApi {
+  saveProject(name: string, bytes: Uint8Array): Promise<string | null>;
+  demoScore(): Promise<{ token: string; bytes: Uint8Array }>;
+  bindSource(file: File): Promise<string>;
+  checkSource(token: string): Promise<void>;
+  saveCircuit(source: string | null, grant: string, bytes: Uint8Array): Promise<string>;
   /** Open a file dialog and return the chosen MIDI path; returns null on cancel */
   chooseMidi(): Promise<string | null>;
   /** Fixed path of the bundled demo, selected by the main process. */
@@ -53,7 +58,7 @@ export interface MusicboxApi {
   /** Parse only, without generating circuits */
   analyze(path: string): Promise<AnalyzeResult>;
   /** Read Minecraft's fixed note-block samples for the requested instruments. */
-  auditionSamples(instruments: NoteBlockInstrument[]): Promise<AuditionSamples>;
+  auditionSamples(instruments: NoteBlockInstrument[], download?: boolean): Promise<AuditionSamples>;
   /** Check without encoding, or export to an authorized target. */
   generate(
     path: string,
@@ -99,11 +104,16 @@ export interface MusicboxApi {
 }
 
 const api: MusicboxApi = {
+  saveProject: (name, bytes) => ipcRenderer.invoke('studio:project', name, bytes),
+  demoScore: () => ipcRenderer.invoke('studio:demo'),
+  bindSource: (file) => ipcRenderer.invoke('studio:bind', webUtils.getPathForFile(file)),
+  checkSource: (token) => ipcRenderer.invoke('studio:check', token),
+  saveCircuit: (source, grant, bytes) => ipcRenderer.invoke('studio:save', source, grant, bytes),
   chooseMidi: () => ipcRenderer.invoke('dialog:choose-midi'),
   demoMidi: () => ipcRenderer.invoke('song:demo-path'),
   saveResourcePack: () => ipcRenderer.invoke('dialog:save-resource-pack'),
   analyze: (path) => ipcRenderer.invoke('song:analyze', path),
-  auditionSamples: (instruments) => ipcRenderer.invoke('audition:samples', instruments),
+  auditionSamples: (instruments, download) => ipcRenderer.invoke('audition:samples', instruments, download),
   generate: (path, options, output, id, revision) =>
     ipcRenderer.invoke('song:generate', path, options, output, id, revision),
   cancelGeneration: (id) => ipcRenderer.invoke('song:cancel', id),

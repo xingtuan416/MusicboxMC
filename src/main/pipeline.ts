@@ -177,7 +177,13 @@ function summarizeAssignments(
 
 export interface PreparedSong {
   result: GenerateResult;
-  encode?: () => Uint8Array<ArrayBuffer>;
+  encode?: (name?: string) => Uint8Array<ArrayBuffer>;
+  /** Worker-local editing surface. These exact regions back the deferred encoder. */
+  circuit?: {
+    tracks: LayoutResult['tracks'];
+    regions: ReturnType<typeof toRegionData>;
+    startWiringKeys?: ReadonlySet<string>;
+  };
 }
 
 type Progress = (stage: GenerationStage) => void;
@@ -955,6 +961,12 @@ function prepareSongContext(source: SongModel, path: string, file: string, optio
       : null;
   const instrumentMode = smartMode ?? resolveMode(options);
   const assignments = assignTracks(song, instrumentMode);
+  for (const assignment of assignments) {
+    const instrument = options.instrumentOverrides?.[assignment.trackIndex];
+    if (!instrument) continue;
+    assignment.voicing = instrument === 'piano' ? { kind: 'pitch' } : { kind: 'instrument', instrument };
+    assignment.substituted = false;
+  }
   // Excluded tracks must disappear from every derived view, not just from the notes:
   // warnings, the assignment table and the piano span all follow this filtered list.
   const activeAssignments = assignments.filter((assignment) => !excluded.has(assignment.trackIndex));
@@ -1025,6 +1037,7 @@ export function prepareSong(
   rawOptions: GenerateOptions = {},
   routeOnly = false,
   progress?: Progress,
+  editable = false,
 ): PreparedSong {
   const options = sanitizeGenerateOptions(rawOptions);
   const start = Date.now();
@@ -1129,9 +1142,23 @@ export function prepareSong(
       delay === 0 ? result.placed : result.placed.map((p) => ({ ...p, actual: p.actual + delay }));
     const name = song.name || base.file;
     assertNbtStringLength(name);
-    const encode = () =>
-      serializeLitematic(toRegionData(slices), {
-        name,
+    const startWiringKeys = editable
+      ? new Set(
+          slices
+            .filter((s) => s.trackIndex === -3)
+            .flatMap((s) =>
+              s.blocks
+                .filter((b) => b.block === 'minecraft:repeater')
+                .map((b) => `${s.position.x + b.pos.x},${s.position.y + b.pos.y},${s.position.z + b.pos.z}`),
+            ),
+        )
+      : undefined;
+    const circuit = editable
+      ? { tracks: result.tracks, regions: toRegionData(slices), startWiringKeys }
+      : undefined;
+    const encode = (editedName?: string) =>
+      serializeLitematic(circuit?.regions ?? toRegionData(slices), {
+        name: editedName ?? name,
         author: options.author ?? 'MusicboxMC',
         description: `MusicboxMC — ${result.tracks.length} 轨 / ${totalTicks} ticks`,
         dataVersion: MC_1_20_4_DATA_VERSION,
@@ -1183,8 +1210,8 @@ export function prepareSong(
           size: s.size,
           blockCount: s.blocks.length,
         })),
-        preview: buildPreview(slices),
-        audition: { tps: baseTps, notes: redstoneAudition(result.tracks, placed) },
+        preview: buildPreview(slices, false, editable),
+        ...(editable ? {} : { audition: { tps: baseTps, notes: redstoneAudition(result.tracks, placed) } }),
         previewLanes: result.tracks.flatMap((track) => {
           const first = track.taps[0]?.notes[0];
           return first
@@ -1200,6 +1227,7 @@ export function prepareSong(
         }),
       },
       encode,
+      circuit,
     };
   } catch (error) {
     const f = failure({ ...metadata, error: '准备投影失败：' + describeCoreError(error) });

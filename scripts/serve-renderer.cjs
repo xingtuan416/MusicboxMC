@@ -39,7 +39,8 @@ function serveRenderer() {
       return;
     }
     const generated =
-      inside === 'icon.png' || /^audition-piano[/\\](bass|guitar|harp|flute|bell)\.ogg$/.test(inside);
+      ['icon.png', 'generator.js', 'signal.js', 'redstone-overture.mid', 'piano.zip'].includes(inside) ||
+      /^audition-piano[/\\](bass|guitar|harp|flute|bell)\.ogg$/.test(inside);
     const target = generated && !existsSync(requested) ? join(builtRoot, inside) : requested;
     if (!statSync(target, { throwIfNoEntry: false })?.isFile()) {
       response.writeHead(404).end('not found');
@@ -48,7 +49,7 @@ function serveRenderer() {
     response.writeHead(200, {
       'Content-Type': CONTENT_TYPES[extname(target)] ?? 'application/octet-stream',
       'Content-Security-Policy':
-        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
     });
     response.end(readFileSync(target));
   });

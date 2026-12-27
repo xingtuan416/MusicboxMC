@@ -1,5 +1,15 @@
+import type { NoteBlockInstrument } from '../palette/instruments';
+
+/** An editor note retains its exact voice and identity when its physical lane changes. */
+export interface FixedVoice {
+  uid: number;
+  instrument: NoteBlockInstrument;
+  note: number;
+}
+
 /** A single normalized note event (times already converted to seconds, straight from MIDI). */
 export interface NoteEvent {
+  fixed?: FixedVoice;
   /** MIDI pitch 0-127 */
   midi: number;
   /** Start time (seconds) */

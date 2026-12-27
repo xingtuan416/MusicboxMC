@@ -89,6 +89,7 @@ export function wrapApi(source) {
 }
 
 function summarize(value) {
+  if (ArrayBuffer.isView(value)) return { bytes: value.byteLength };
   if (typeof value === 'string') return value.length > 180 ? `${value.slice(0, 177)}…` : value;
   if (value === null || typeof value !== 'object') return value;
   try {
@@ -128,7 +129,7 @@ function render() {
   } else if (activeTab === 'result') {
     payload = snapshot.result ?? {
       result: null,
-      hint: '还没有结果：在第 6 步跑一次检查，或点下面的「跑检查」。',
+      hint: '请先导入乐谱。',
     };
   } else {
     payload = logText();

@@ -100,7 +100,22 @@ const OPPOSITE: Record<Horizontal, Horizontal> = {
 const MAX_POWER = 15;
 const AIR: AirBlock = { kind: 'air' };
 
-function keyOf(x: number, y: number, z: number): string {
+type PositionKey = number | string;
+// A row of the common flat layout has 2048 Z slots and 32 Y slots.
+// A string key outside those ranges avoids truncation or aliases at the edges.
+function keyOf(x: number, y: number, z: number): PositionKey {
+  if (
+    Number.isInteger(x) &&
+    Number.isInteger(y) &&
+    Number.isInteger(z) &&
+    y >= -8 &&
+    y < 24 &&
+    z >= -1024 &&
+    z < 1024 &&
+    Math.abs(x) < 2 ** 36
+  ) {
+    return x * 65536 + (z + 1024) * 32 + y + 8;
+  }
   return x + ',' + y + ',' + z;
 }
 
@@ -108,7 +123,12 @@ function chunkKeyOf(pos: Vec3): string {
   return Math.floor(pos.x / 16) + ',' + Math.floor(pos.z / 16);
 }
 
-function parseKey(key: string): Vec3 {
+function parseKey(key: PositionKey): Vec3 {
+  if (typeof key === 'number') {
+    const x = Math.floor(key / 65536);
+    const row = key - x * 65536;
+    return { x, y: (row % 32) - 8, z: Math.floor(row / 32) - 1024 };
+  }
   const parts = key.split(',');
   return { x: Number(parts[0]), y: Number(parts[1]), z: Number(parts[2]) };
 }
@@ -133,6 +153,8 @@ function offsetByName(pos: Vec3, name: OffsetName): Vec3 | null {
 }
 
 export interface RedstoneSimOptions {
+  /** Called on actual transitions, including falling edges and dust strength changes. */
+  onPower?: (block: SimBlock, power: number) => void;
   /**
    * Chunk loading policy. null (the default) means every chunk is loaded, which is
    * what a paste with forceloaded chunks looks like.
@@ -148,24 +170,26 @@ export interface RedstoneSimOptions {
  * Repeaters are the only stateful, delayed component.
  */
 export class RedstoneSim {
-  private readonly blocks = new Map<string, SimBlock>();
+  private readonly blocks = new Map<PositionKey, SimBlock>();
   /** Due tick -> repeater keys. */
-  private readonly due = new Map<number, Map<string, number>>();
-  private readonly dueKeys = new Set<string>();
-  private readonly wireDirty = new Set<string>();
-  private readonly checkDirty = new Set<string>();
-  private readonly triggers = new Map<string, number[]>();
+  private readonly due = new Map<number, Map<PositionKey, number>>();
+  private readonly dueKeys = new Set<PositionKey>();
+  private readonly wireDirty = new Set<PositionKey>();
+  private readonly checkDirty = new Set<PositionKey>();
+  private readonly triggers = new Map<PositionKey, number[]>();
   /** Chunk key -> block keys, so a chunk that loads again can be re-evaluated. */
-  private readonly byChunk = new Map<string, Set<string>>();
+  private readonly byChunk = new Map<string, Set<PositionKey>>();
   /** Chunk keys known to be loaded as of the last step. */
   private readonly loadedChunks = new Set<string>();
   /** Blocks whose chunk was unloaded when they needed another look. */
-  private readonly waiting = new Set<string>();
+  private readonly waiting = new Set<PositionKey>();
   private isChunkLoaded: ((chunkX: number, chunkZ: number) => boolean) | null;
+  private readonly onPower?: RedstoneSimOptions['onPower'];
   /** Game ticks already simulated. */
   tick = 0;
 
   constructor(options: RedstoneSimOptions = {}) {
+    this.onPower = options.onPower;
     this.isChunkLoaded = options.isChunkLoaded ?? null;
   }
 
@@ -190,9 +214,27 @@ export class RedstoneSim {
     return this.blocks.size;
   }
 
+  /** Press or release a button without rescanning every far-away wire. */
+  setSource(pos: Vec3, powered: boolean): void {
+    this.set(pos, powered ? { kind: 'source', power: 15 } : { kind: 'air' });
+    // Also notify consumers one conducting support block away.
+    for (let x = -2; x <= 2; x++)
+      for (let y = -2; y <= 2; y++)
+        for (let z = -2; z <= 2; z++) {
+          if (Math.abs(x) + Math.abs(y) + Math.abs(z) <= 2)
+            this.touch({ x: pos.x + x, y: pos.y + y, z: pos.z + z });
+        }
+    this.drain();
+  }
+
   powerAt(pos: Vec3): number {
     const block = this.get(pos);
     return block.kind === 'wire' ? block.power : 0;
+  }
+
+  /** Diagnostic for a pending repeater update, independent of the position index. */
+  scheduledPriorityAt(pos: Vec3, tick: number): number | undefined {
+    return this.due.get(tick)?.get(keyOf(pos.x, pos.y, pos.z));
   }
 
   get noteTriggers(): NoteTrigger[] {
@@ -289,6 +331,7 @@ export class RedstoneSim {
       const wanted = this.repeaterInput(pos, block) > 0;
       if (block.powered && wanted) continue;
       block.powered = !block.powered;
+      this.onPower?.(block, block.powered ? 15 : 0);
       if (block.powered && !wanted) this.schedule(key, this.tick + block.delay * 2, 1);
       this.notifyRepeater(pos, block);
       this.drain();
@@ -299,20 +342,20 @@ export class RedstoneSim {
     for (;;) {
       const wire = this.wireDirty.values().next();
       if (wire.done !== true) {
-        const key = String(wire.value);
+        const key = wire.value;
         this.wireDirty.delete(key);
         this.refreshWire(key);
         continue;
       }
       const check = this.checkDirty.values().next();
       if (check.done === true) return;
-      const key = String(check.value);
+      const key = check.value;
       this.checkDirty.delete(key);
       this.evaluate(key);
     }
   }
 
-  private evaluate(key: string): void {
+  private evaluate(key: PositionKey): void {
     const block = this.blocks.get(key);
     if (!block) return;
     const pos = parseKey(key);
@@ -417,7 +460,7 @@ export class RedstoneSim {
     });
   }
 
-  private checkRepeater(key: string, pos: Vec3, block: RepeaterBlock): void {
+  private checkRepeater(key: PositionKey, pos: Vec3, block: RepeaterBlock): void {
     if (this.isLocked(pos, block)) return;
     const wanted = this.repeaterInput(pos, block) > 0;
     if (wanted === block.powered) return;
@@ -427,7 +470,7 @@ export class RedstoneSim {
     this.schedule(key, this.tick + block.delay * 2, priority);
   }
 
-  private schedule(key: string, dueTick: number, priority: number): void {
+  private schedule(key: PositionKey, dueTick: number, priority: number): void {
     if (this.dueKeys.has(key)) return;
     this.dueKeys.add(key);
     const bucket = this.due.get(dueTick);
@@ -435,11 +478,12 @@ export class RedstoneSim {
     else this.due.set(dueTick, new Map([[key, priority]]));
   }
 
-  private checkNote(key: string, block: NoteBlock): void {
+  private checkNote(key: PositionKey, block: NoteBlock): void {
     const pos = parseKey(key);
     const powered = this.isBlockPowered(pos);
     if (powered === block.powered) return;
     block.powered = powered;
+    this.onPower?.(block, powered ? 15 : 0);
     if (!powered || this.get({ ...pos, y: pos.y + 1 }).kind !== 'air') return;
     const list = this.triggers.get(key);
     if (list) list.push(this.tick);
@@ -447,11 +491,11 @@ export class RedstoneSim {
   }
 
   /** Recompute one dust network to its fixed point; dust is instantaneous. */
-  private refreshWire(startKey: string): void {
+  private refreshWire(startKey: PositionKey): void {
     const start = parseKey(startKey);
     if (this.get(start).kind !== 'wire') return;
     const network: Vec3[] = [];
-    const seen = new Set<string>([startKey]);
+    const seen = new Set<PositionKey>([startKey]);
     const queue: Vec3[] = [start];
     while (queue.length > 0) {
       const cell = queue.pop();
@@ -467,25 +511,36 @@ export class RedstoneSim {
         queue.push(next);
       }
     }
+    // No repeater switches while this dust network settles. In particular, a
+    // conductor does not return dust power to another dust cell. Cache those
+    // fixed contributions, keeping wire references live and the same update order.
+    const inputs: Array<{ block: WireBlock; fixed: number; wires: WireBlock[] }> = [];
+    for (const cell of network) {
+      const block = this.get(cell);
+      if (block.kind !== 'wire' || !this.chunkLoaded(cell)) continue;
+      let fixed = 0;
+      const wires: WireBlock[] = [];
+      for (const offset of OFFSETS) {
+        const pos = offsetPos(cell, offset);
+        const other = this.get(pos);
+        if (other.kind === 'wire') {
+          if (offset.dy === 0 && other.sides?.[OPPOSITE[offset.name as Horizontal]] !== 'none')
+            wires.push(other);
+        } else if (other.kind !== 'air') {
+          fixed = Math.max(fixed, this.powerFrom(pos, cell));
+        }
+      }
+      inputs.push({ block, fixed, wires });
+    }
     for (;;) {
       let changed = false;
-      for (const cell of network) {
-        const block = this.get(cell);
-        if (block.kind !== 'wire') continue;
-        // Dust in an unloaded chunk does not tick, so it holds its last power and the
-        // signal stops at the frontier exactly like it does in the game.
-        if (!this.chunkLoaded(cell)) continue;
-        let best = 0;
-        for (const offset of OFFSETS) {
-          const neighbour = offsetPos(cell, offset);
-          const other = this.get(neighbour);
-          const raw = this.powerFrom(neighbour, cell);
-          const contribution = other.kind === 'wire' ? raw - 1 : raw;
-          if (contribution > best) best = contribution;
-        }
+      for (const { block, fixed, wires } of inputs) {
+        let best = fixed;
+        for (const wire of wires) best = Math.max(best, wire.power - 1);
         const clamped = Math.max(0, Math.min(MAX_POWER, best));
         if (clamped !== block.power) {
           block.power = clamped;
+          this.onPower?.(block, clamped);
           changed = true;
         }
       }

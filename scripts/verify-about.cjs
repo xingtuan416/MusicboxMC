@@ -67,6 +67,59 @@ const { resolve } = require('node:path');
     console.log('About section shows:', JSON.stringify(shown));
     await page.screenshot({ path: resolve('out/ui-shots/9-about.png') });
 
+    // Native drag regions can intercept the mouse even when DOM hit testing succeeds.
+    // Check the computed region too, not just Playwright's synthetic click.
+    for (const [width, height] of [
+      [1280, 860],
+      [900, 600],
+    ]) {
+      await electronApp.evaluate(
+        ({ BrowserWindow }, size) => {
+          BrowserWindow.getAllWindows()[0].setContentSize(...size);
+        },
+        [width, height],
+      );
+      await page.waitForFunction((h) => Math.abs(innerHeight - h) < 3, height, { timeout: 5000 });
+      if (height === 600) {
+        await page.evaluate((dir) => window.musicbox.setPreferences({ lastOutputDir: dir }), profile);
+      }
+      if (!(await page.isVisible('#preferences'))) await page.click('#btnOpenSettings');
+      await page
+        .locator('#preferences')
+        .evaluate((panel) => Promise.all(panel.getAnimations().map((animation) => animation.finished)));
+      const close = page.locator('#closeSettings');
+      if (height === 600) {
+        await page.waitForSelector('#lastFolder');
+        const withFolder = await close.boundingBox();
+        await page.click('#clearFolder');
+        await page.locator('#lastFolder').waitFor({ state: 'hidden' });
+        const withoutFolder = await close.boundingBox();
+        if (!withFolder || !withoutFolder || Math.abs(withFolder.y - withoutFolder.y) > 1) {
+          problems.push('Clearing the remembered folder displaced the close button');
+        }
+      }
+      const summary = page.locator('#shortcuts summary');
+      await summary.scrollIntoViewIfNeeded();
+      const before = await close.boundingBox();
+      await summary.click();
+      await page.waitForSelector('#shortcuts[open] #keyList');
+      await page.locator('#preferences .mixscroll').evaluate((pane) => {
+        pane.scrollTop = pane.scrollHeight;
+      });
+      const after = await close.boundingBox();
+      if (!before || !after || Math.abs(before.y - after.y) > 1 || Math.abs(before.x - after.x) > 1) {
+        problems.push('Expanding shortcuts displaced the close button at ' + height);
+      }
+      if ((await page.locator('header').evaluate((el) => getComputedStyle(el).webkitAppRegion)) === 'drag') {
+        problems.push('Window drag region still active underneath modal at ' + height);
+      }
+      await close.click({ timeout: 3000 });
+      await page.locator('#preferences').waitFor({ state: 'hidden' });
+      if ((await page.locator('header').evaluate((el) => getComputedStyle(el).webkitAppRegion)) !== 'drag') {
+        problems.push('Window drag region was not restored at ' + height);
+      }
+    }
+
     // Read from the manifest rather than hardcoding it: the last release bumped the
     // version and this check failed for a reason that had nothing to do with the app.
     const expectedVersion = JSON.parse(readFileSync(resolve('package.json'), 'utf8')).version;
@@ -80,7 +133,8 @@ const { resolve } = require('node:path');
       problems.push('About shows licence ' + shown.license + ', expected GPL-3.0-only');
     }
 
-    console.log(problems.length ? 'PROBLEMS:\n' + problems.join('\n') : 'About section is correct');
+    if (problems.length) throw new Error(problems.join('\n'));
+    console.log('About section, keyboard shortcuts and title bar drag regions are correct');
   } finally {
     await electronApp.close();
   }

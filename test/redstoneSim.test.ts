@@ -110,7 +110,53 @@ describe('redstone simulator primitives', () => {
     sim.set({ x: 2, y: Y, z: 0 }, { kind: 'repeater', facing, powered: false, delay: 1 });
     if (!powered) source(sim, 1);
     sim.settle();
-    expect(sim['due'].get(2)?.get(`1,${Y},0`)).toBe(priority);
+    expect(sim.scheduledPriorityAt({ x: 1, y: Y, z: 0 }, 2)).toBe(priority);
+  });
+
+  it('keeps the neighbouring rows and heights distinct on both sides of the fast position range', () => {
+    const sim = new RedstoneSim();
+    const positions = [
+      { x: -1, y: -8, z: -1024 },
+      { x: -2, y: -8, z: 1024 },
+      { x: -1, y: 23, z: 1023 },
+      { x: -1, y: 24, z: 1023 },
+      { x: 0, y: -8, z: -1024 },
+      { x: 0, y: -9, z: -1024 },
+      { x: 0, y: 23, z: -1025 },
+      { x: 2 ** 36 - 1, y: 23, z: 1023 },
+      { x: 2 ** 36, y: -8, z: -1024 },
+    ];
+    positions.forEach((p, i) => sim.set(p, { kind: 'wire', power: i + 1 }));
+    expect(sim.size).toBe(positions.length);
+    positions.forEach((p, i) => expect(sim.powerAt(p)).toBe(i + 1));
+  });
+
+  it.each([
+    [-20, -8, -1024],
+    [-1, 23, 1023],
+    [2 ** 36, -9, -1025],
+    [2 ** 36 - 1, 24, 1024],
+  ])('decodes scheduled updates and note positions at %i %i %i', (x, y, z) => {
+    const sim = new RedstoneSim();
+    sim.set({ x: x - 1, y, z }, { kind: 'source', power: 15 });
+    sim.set({ x, y, z }, { kind: 'repeater', delay: 2, powered: false, facing: 'west' });
+    sim.set({ x: x + 1, y, z }, { kind: 'note', instrument: 'bell', note: 9, powered: false });
+    sim.settle();
+    expect(sim.scheduledPriorityAt({ x, y, z }, 4)).toBe(2);
+    sim.run(5);
+    expect(sim.noteTriggers).toEqual([{ tick: 4, pos: { x: x + 1, y, z }, instrument: 'bell', note: 9 }]);
+  });
+
+  it('retains one-way dust state and removes the falling edge without an active source', () => {
+    const sim = new RedstoneSim();
+    source(sim, 0);
+    wire(sim, 0);
+    sim.set({ x: 1, y: Y, z: 0 }, { kind: 'wire', power: 0, sides: { east: 'none' } });
+    wire(sim, 2);
+    sim.settle();
+    expect([0, 1, 2].map((x) => sim.powerAt({ x, y: Y, z: 0 }))).toEqual([15, 14, 0]);
+    sim.setSource({ x: -1, y: Y, z: 0 }, false);
+    expect([0, 1, 2].map((x) => sim.powerAt({ x, y: Y, z: 0 }))).toEqual([0, 0, 0]);
   });
 
   it('fires a note block once per rising edge', () => {

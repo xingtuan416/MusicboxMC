@@ -97,6 +97,21 @@ export function mapTrackNotes(options: MapTrackNotesOptions): {
   let droppedDrums = 0;
 
   for (const note of notes) {
+    // Edits are made on the already quantized, voiced circuit. Do not apply
+    // the MIDI range, octave or percussion mapping again during a reflow.
+    if (note.fixed) {
+      const { instrument, note: value } = note.fixed;
+      const def = INSTRUMENTS[instrument];
+      mapped.push({
+        source: note,
+        midi: (def.anchorMidi ?? 42) + value,
+        note: value,
+        instrument,
+        block: def.baseBlock,
+        degraded: false,
+      });
+      continue;
+    }
     let result: MappedPitch | InstrumentPitch;
 
     if (voicing.kind === 'pitch') {

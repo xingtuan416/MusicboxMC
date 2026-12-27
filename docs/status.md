@@ -1,10 +1,10 @@
 # 项目状态
 
-更新于 2026-12-26。
+更新于 2026-12-27。
 
 ## 一句话
 
-`0.5.0` 已发布并同步至线上官网（[xingtuan.dpdns.org/app/](https://xingtuan.dpdns.org/app/)），提供自动接线、主线同步推进、导出前试听、±48 半音整曲移调、内置样曲与离线单页网页版。长曲区块加载仍需实机复验。
+`0.5.1` 发布候选已完成全量检查、Windows 打包和离线网页验收，待推送与发布。
 
 ## 位置
 
@@ -13,30 +13,46 @@
 | 公布版本   | [v0.5.0](https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.0)，标签指向 `662033c`，附 Windows x64 安装版、便携版、离线网页版和钢琴资源包 |
 | 线上官网   | [xingtuan.dpdns.org/app/](https://xingtuan.dpdns.org/app/) 已同步 `0.5.0`（源站 SHA-256 `dff9f202...`，704,634 字节）                              |
 | 开发分支   | 本地与 GitHub 默认分支均为 `main`                                                                                                                  |
-| 本地工作区 | 干净，全部 `0.5.0` 代码与文档已纳入版本控制                                                                                                        |
+| 本地工作区 | 以 `db7d0ee` 为基线，编辑器改动未提交、未部署                                                                                                      |
 | 保留引用   | 备份分支 `backup/before-ui-integration` 与标签 `backup-before-ui-integration` 均指向 `89b5575`，同时保留发布标签 `v0.1.0`                          |
 
 ## 质量闸门
 
-| 检查                                                   | 最近一次实测                                                                                                                                                                                                            |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                                             | 2026-12-26，64 个文件、531 个用例通过。                                                                                                                                                                                 |
-| `npm run lint`                                         | 2026-12-26，ESLint 通过。                                                                                                                                                                                               |
-| `npm run typecheck`                                    | 2026-12-26，源码与测试通过。                                                                                                                                                                                            |
-| `npm run build`                                        | 2026-12-26，Windows 编译和资源复制通过。                                                                                                                                                                                |
-| `npm run format:check`                                 | 2026-12-26，Prettier 通过。                                                                                                                                                                                             |
-| `npm run smoke -- test/fixtures/happy-birthday-16.mid` | 2026-12-26，28 项通过，覆盖真实 Electron、采样解码、IPC 检查、自动接线导出（5,541 块）与样曲快速检查。                                                                                                                  |
-| `npm run verify:ui`                                    | 2026-12-26，全流程通过，覆盖自动接线完成页提示、手动移调、试听与导出，无控制台报错、无溢出。                                                                                                                            |
-| `npm run verify:litematic`                             | 2026-12-26，Java 校验器通过。                                                                                                                                                                                           |
-| `npm run resourcepack:check`                           | 2026-12-26，包格式 22，五个音符盒声音映射通过。                                                                                                                                                                         |
-| `npm run verify:about`                                 | 2026-12-26，真实 Electron 图标（1063×1063）、版本 `0.5.0`、作者和 GPL-3.0-only 许可证通过。                                                                                                                             |
-| Windows 成品                                           | 2026-12-26，`npm run dist -- --config.directories.output=out/publish-v0.5.0` 通过；成品 EXE 与原版 Electron SHA-256 一致（`7ae7a765...`），默认沙箱通过 29 项 `npm run smoke`（`0.5.0`，16 轨 / 346 音，5,541 块）。    |
-| `npm run verify:web`                                   | 2026-12-26，本地 Edge 离线开关、恢复推荐、手机宽度、红石与命令文件 Java 校验通过（`out/web/index.html` 704,634 字节）。                                                                                                 |
-| `npm run deploy:web`                                   | 2026-12-26，已同步至 `https://xingtuan.dpdns.org/app/`，旧页备份为 `/var/backups/musicboxmc-web/app-20261225T171200Z-RSkdfv`，源站 SHA-256 `dff9f202...` 校验通过，公网返回 HTTP 200 且正文一致（仅边缘附加统计脚本）。 |
-| CI                                                     | 发布提交 `662033c` 的 [main](https://github.com/xingtuan416/MusicboxMC/actions/runs/51817872375) 与 [v0.5.0](https://github.com/xingtuan416/MusicboxMC/actions/runs/51817885700) 均通过。                               |
+| 检查                                                   | 最近一次实测                                                                                                                                                                              |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`                                             | 2026-12-27，75 个测试文件、608 条测试全部通过，覆盖拖动、档位、画线、保存重开与应用设置保护。                                                                                             |
+| `npm run lint`                                         | 2026-12-27，全仓通过，0 errors、0 warnings。                                                                                                                                              |
+| `npm run typecheck`                                    | 2026-12-27，源码和测试通过。                                                                                                                                                              |
+| `npm run build`                                        | 2026-12-27，0.5.1 Electron 45.3.2 Windows 构建通过。                                                                                                                                      |
+| `npm run format:check`                                 | 2026-12-27，全仓 Prettier 检查通过。                                                                                                                                                      |
+| `npm run smoke -- test/fixtures/happy-birthday-16.mid` | 2026-12-27，0.5.1 打包 EXE 与默认沙箱通过，16 音轨导入、IPC、样曲快速导出及 Java 校验通过。                                                                                               |
+| `npm run verify:ui`                                    | 2026-12-26，全流程通过，覆盖自动接线完成页提示、手动移调、试听与导出，无控制台报错、无溢出。                                                                                              |
+| `npm run verify:litematic`                             | 2026-12-26，Java 校验器通过。                                                                                                                                                             |
+| `npm run resourcepack:check`                           | 2026-12-26，包格式 22，五个音符盒声音映射通过。                                                                                                                                           |
+| `npm run verify:about`                                 | 2026-12-27，真实 Electron 图标、版本、作者、许可证及弹窗关闭布局通过。                                                                                                                    |
+| Windows 成品                                           | 0.5.1 安装版与便携版已生成至 `out/publish-v0.5.1/`。打包 EXE SHA-256 与 Electron 原版一致。待发布。                                                                                       |
+| `npm run build:web`                                    | 2026-12-27，0.5.1 单页网页构建通过，1,118,957 字节。                                                                                                                                      |
+| `npm run verify:web`                                   | 2026-12-27，离线 Edge 样曲、MIDI 和资源包下载、Java 投影校验、空白 1 档、工程重开及 390px 验证通过。                                                                                      |
+| `npm run deploy:web`                                   | 等待本次 `0.5.1` 发布后执行，脚本会先运行最新 `verify:web`。                                                                                                                              |
+| CI                                                     | 发布提交 `662033c` 的 [main](https://github.com/xingtuan416/MusicboxMC/actions/runs/51817872375) 与 [v0.5.0](https://github.com/xingtuan416/MusicboxMC/actions/runs/51817885700) 均通过。 |
 
 ## 已完成
 
+- **鼠标与橡皮擦（2026-12-27，未发布）**。选择工具下单击试听、双击调音、右键打开菜单、拖动空白框选，空格拖动或中键平移。E 可连续擦除，拖动中 Esc 取消，松手只重排一次，Ctrl+Z 撤销整笔。运行 `npx vitest run test/eraser.test.ts test/dialogs.test.ts` 覆盖 7 项用例。Electron 和 Edge 各导出擦除前、擦除后、撤销后 3 份投影，独立 Java 读取的音符盒数为 3、1、3，等待档位合计均为 8，擦除前和撤销后的方块与属性一致，双端同阶段结果一致。
+
+- **布局重排保留音符和手工改动（2026-12-27，未发布）**。切换轨道布线方案时，使用未叠加中继器延迟的基准音符重排并单独传递中继器修改。修复设置改动标记误报及重排后的 `.musicbox` 序列化时序。`npx vitest run test/repeaterEdit.test.ts test/applyMixGuard.test.ts` 8 项通过。
+
+- **选区右键编辑（2026-12-27，未发布）**。按 M 框选，右键选中音符或空隙打开选区面板，可试听、换乐器、整体移调、统一 0–24 档、还原、复制或删除。× 和 Esc 保留选区。两端用空白乐谱框选 3 音中的 2 音，验证连续移调、撤销重做、删除及恢复。安装 Edge 或 Playwright Chromium 后运行 `npx vitest run test/dialogs.test.ts`，覆盖 95 音全选与切回单音面板。
+
+- **弹窗关闭**。设置、音轨与乐器、生成设置、导出检查和试音共用 38 × 38 的关闭按钮。仅内容区滚动，展开详情和忘记保存位置不会移动关闭按钮。桌面弹窗打开时停用标题栏拖动，关闭后恢复。运行 `npm run verify:about` 和 `npx vitest run test/dialogs.test.ts` 复验。
+
+- **工程互通与长曲编辑（2026-12-27，未发布）**。两端可保存并重开 `.musicbox` 工程，含原始 MIDI（若有）、设置、乐器和编辑后的音符，不保存撤销历史。跨端复测空白、1 音、95 音及 94 音工程。桌面版最近一次《花之舞》和 Rush E 的红石模拟分别核对 3,692 和 46,291 个音符的位置与触发刻。Rush E 打开 1,223 ms，删两音重排 1,084 ms，紧接着撤销 53 ms。运行 `npm run build` 和 `npm run build:web` 均通过，离线网页 `out/web/index.html` 为 1,118,953 字节。
+
+- **共用编辑器（2026-12-27，工作区）**。桌面版和离线网页从同一 `src/renderer/` 构建。空白创作、铅笔拆档预览、框选、移调、换乐器、移动、剪切、粘贴、重复、删除、撤销和重做已接入。两端分别导出的 5 音测试投影均由 `VerifyLitematic.java` 读出 5 个音符盒和 4 个黏土底座。`npx vitest run test/editor.test.ts test/editCommands.test.ts test/studioFiles.test.ts` 覆盖 25 项断言用例。
+
+- **乐谱编辑与电路校验（2026-12-27）**。`npx vitest run test/editor.test.ts` 通过 14 个用例，覆盖插入拆档、和弦溢出拆轨、初始延迟、音符身份与批量改音。支持从空白乐谱开始的本地原型为 `out/MusicboxMC-Pencil.html`。
+
+- **本地编辑器原型（2026-12-26）**。在本机运行 `node out/block-lab/edit/focus.cjs`，从 `out/MusicboxMC-Edit.html` 生成独立的 `out/MusicboxMC-Focus.html`。跟随播放时固定播放头，左右编辑区等高。原型和验证脚本仅保存在本机，未接入正式版。用 `node out/block-lab/edit/focus-track.cjs "曲目.mid"` 验证跟随播放及电路触发，《花之舞》3,692 音、《Rush E》46,291 音均匹配。
 - **线上官网同步 0.5.0（2026-12-26）**。运行 `npm run deploy:web` 将含自动接线与主线同步推进的 `0.5.0` 单页（704,634 字节）部署至 [xingtuan.dpdns.org/app/](https://xingtuan.dpdns.org/app/)。旧页备份至 `/var/backups/musicboxmc-web/app-20261225T171200Z-RSkdfv`，源站 SHA-256 `dff9f2021b044c5bf51da90544a820780e260da67c734679c87289a6092790e1` 逐字节一致，公网返回 HTTP 200，正文仅边缘服务追加 Cloudflare 统计脚本。
 - **0.5.0 发布（2026-12-26）**。发布提交 `662033c`，标签 `v0.5.0`。Windows x64 安装版 124,973,911 字节、便携版 156,957,340 字节、离线网页版 438,612 字节、钢琴资源包 51,491 字节。GitHub 四份附件的 SHA-256 与本地清单 `out/publish-v0.5.0/manifest.json` 逐项一致。[下载与校验值](https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.0)
 
@@ -68,6 +84,7 @@
 2. 检查页试听已可播放。录音对照、跟听距离与区块加载仍需在 Minecraft 实机验证。
 3. 《红石序曲》的有声实录待录制，网页样例已上线，安卓真机导入和下载待验证。国内镜像的单文件限制与无登录下载待验证。
 4. 基岩版暂不支持。先验证短曲在 Windows 和安卓上的导入、接线与节拍。其它限制见[已知问题](known-issues.md)。
+5. 新版编辑器的 `verify:ui`、`verify:web` 及 `smoke` 部分定位器仍对应旧界面，上表 12 月 26 日的结果仅适用于旧版。迁移后需同步验证脚本并重跑。超过 1,800 音时悬停只预览附近布线，落笔后整曲重排。关闭前需手动保存工程。
 
 ## 待用户决定
 

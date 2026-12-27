@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildWorkers } from './build-workers.mjs';
 import { inspectPack, readZipEntries } from './check-piano-pack.mjs';
 
 /**
@@ -32,7 +33,12 @@ function filesUnder(directory) {
 }
 
 const demo = 'redstone-overture.mid';
-const expected = new Set(['src/renderer/icon.png', `src/assets/${demo}`]);
+const expected = new Set([
+  'src/renderer/generator.js',
+  'src/renderer/signal.js',
+  'src/renderer/icon.png',
+  `src/assets/${demo}`,
+]);
 const add = (file) => expected.add(file.replaceAll('\\', '/'));
 const pianoPack = readZipEntries(readFileSync(join(root, 'assets/musicboxmc-piano-pack-1.20.4.zip')));
 const pack = inspectPack(pianoPack);
@@ -92,3 +98,8 @@ for (const [file, sample] of auditionSamples) {
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, sample);
 }
+
+// Keep the renderer as ES modules. Only the isolated TypeScript workers need a browser bundle.
+const [generator, signal] = await buildWorkers();
+writeFileSync(join(dist, 'src/renderer/generator.js'), generator);
+writeFileSync(join(dist, 'src/renderer/signal.js'), signal);

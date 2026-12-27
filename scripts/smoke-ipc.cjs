@@ -118,18 +118,27 @@ const { join, resolve } = require('node:path');
     );
 
     // Stub the native result while exercising the real Save As bridge and publication path.
-    async function chooseOutput(filePath) {
-      await app.evaluate(({ dialog }, selected) => {
-        dialog.showSaveDialog = async (_window, options) => {
-          if (!options.filters?.[0]?.extensions.includes('litematic')) throw new Error('wrong save dialog');
-          if (!options.defaultPath?.endsWith('suggested.litematic'))
-            throw new Error('missing default filename');
-          return { canceled: selected === null, filePath: selected ?? '' };
-        };
-        dialog.showMessageBox = async () => {
-          throw new Error('export displayed a second overwrite dialog');
-        };
-      }, filePath);
+    async function chooseOutput(filePath, expectedDefaultPath = 'suggested.litematic') {
+      await app.evaluate(
+        ({ dialog }, [selected, expected]) => {
+          dialog.showSaveDialog = async (_window, options) => {
+            if (!options.filters?.[0]?.extensions.includes('litematic')) throw new Error('wrong save dialog');
+            if (!options.defaultPath?.endsWith(expected))
+              throw new Error(
+                'missing default filename: ' +
+                  String(options.defaultPath).split(/[\\/]/).pop() +
+                  ' (expected suffix ' +
+                  expected +
+                  ')',
+              );
+            return { canceled: selected === null, filePath: selected ?? '' };
+          };
+          dialog.showMessageBox = async () => {
+            throw new Error('export displayed a second overwrite dialog');
+          };
+        },
+        [filePath, expectedDefaultPath],
+      );
       return page.evaluate(() => window.musicbox.chooseOutput('suggested.litematic'));
     }
     const grant = await chooseOutput(output);
@@ -295,18 +304,31 @@ const { join, resolve } = require('node:path');
       'saveResourcePack copies the verified bundled resource pack',
     );
 
-    // Check the real sample, including its revision inside a packaged app.
-    await page.locator('[data-goto="2"]:visible').first().click({ timeout: 5000 });
-    await page.click('#btnTryDemo', { timeout: 5000 });
-    await page.waitForSelector('#btnQuickCheck:visible, #importError:visible', { timeout: 5000 });
-    if (await page.isVisible('#importError')) throw new Error(await page.textContent('#importErrTech'));
-    await page.click('#btnQuickCheck', { timeout: 5000 });
-    check((await page.textContent('#valNotes')).trim() === '95', 'demo imports all 95 notes');
-    await page.waitForSelector('#auditionPlayer:visible', { timeout: 10000 });
-    check(
-      await page.isEnabled('#btnGoGenerate'),
-      'quick check reaches audition and export without a save dialog',
+    // Exercise the current quick-play, editor, review and settings surfaces in the packaged app.
+    await page.click('#demo');
+    await page.waitForFunction(
+      () => {
+        const status = document.getElementById('stats')?.textContent || '';
+        return status.startsWith('95 音符盒') && !document.getElementById('advanced')?.disabled;
+      },
+      null,
+      { timeout: 15000 },
     );
+    check(
+      (await page.textContent('#stats')).startsWith('95 音符盒'),
+      'the bundled sample imports all 95 note blocks',
+    );
+    await page.click('#advanced');
+    await page.waitForSelector('#pulseInfo[data-verified="true"]', { timeout: 15000 });
+    await page.click('#sideReport');
+    await page.waitForSelector('#review[open]');
+    check(await page.locator('#reviewSave').isEnabled(), 'the current editor reaches the pre-export review');
+    await page.click('#reviewCancel');
+    await page.click('#mixTop');
+    await page.waitForSelector('#mixer[open]');
+    await page.click('#tabPrefs');
+    check(await page.locator('#autoWire').isChecked(), 'the packaged editor loads generation settings');
+    await page.click('#dismiss');
 
     // 6. windowControl: the frameless title bar's buttons reach the real window.
     await page.evaluate(() => window.musicbox.windowControl('maximize'));

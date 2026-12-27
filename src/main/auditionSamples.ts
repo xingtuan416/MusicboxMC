@@ -44,14 +44,23 @@ function matches(bytes: Uint8Array | undefined, hash: string, size: number): byt
   return bytes?.length === size && createHash('sha1').update(bytes).digest('hex') === hash;
 }
 
-async function loadSample(instrument: NoteBlockInstrument, assets: string, cache: string) {
+async function loadSample(
+  instrument: NoteBlockInstrument,
+  assets: string,
+  cache: string,
+  alternate: string | undefined,
+  online: boolean,
+) {
   const [hash, size] = SAMPLE[instrument];
   const assetPath = `${hash.slice(0, 2)}/${hash}`;
-  for (const path of [join(assets, 'objects', assetPath), join(cache, hash)]) {
+  const paths = [join(assets, 'objects', assetPath), join(cache, hash)];
+  if (alternate) paths.push(join(alternate, 'objects', assetPath));
+  for (const path of paths) {
     const bytes = await readSample(path, size);
     if (matches(bytes, hash, size)) return Uint8Array.from(bytes);
   }
 
+  if (!online) return undefined;
   try {
     const response = await fetch(`https://resources.download.minecraft.net/${assetPath}`, {
       signal: AbortSignal.timeout(3500),
@@ -77,6 +86,8 @@ export async function getAuditionSamples(
   request: unknown,
   assets: string,
   cache: string,
+  alternate?: string,
+  online = false,
 ): Promise<AuditionSamples> {
   if (!Array.isArray(request) || request.length > Object.keys(SAMPLE).length) return {};
   const requested = new Set(
@@ -87,7 +98,7 @@ export async function getAuditionSamples(
     [...requested].map(async (instrument) => {
       let sample = pending.get(instrument);
       if (!sample) {
-        sample = loadSample(instrument, assets, cache);
+        sample = loadSample(instrument, assets, cache, alternate, online);
         pending.set(instrument, sample);
       }
       const bytes = await sample;

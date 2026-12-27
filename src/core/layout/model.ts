@@ -1,4 +1,5 @@
 import type { RedstoneLayout, Vec3 } from './types';
+import type { FixedVoice } from '../midi/types';
 
 /**
  * The redstone circuit model behind the layout.
@@ -12,6 +13,7 @@ import type { RedstoneLayout, Vec3 } from './types';
 
 /** One note's timing and pitch. `tick` is in game ticks (20 per second by default). */
 export interface TrackNote {
+  fixed?: FixedVoice;
   /** Quantised trigger time, in game ticks. */
   tick: number;
   midi: number;
