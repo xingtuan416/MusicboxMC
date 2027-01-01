@@ -21,6 +21,7 @@ import {
 } from '../core/litematic/serialize';
 import { assertNbtStringLength } from '../core/nbt/modifiedUtf8';
 import { DEFAULT_LAYOUT_CONFIG } from '../core/layout/index';
+import { BASE_TPS, tickToSeconds } from '../core/tempo/tick';
 import type { LayoutResult, TrackSkeleton, Vec3 } from '../core/layout/types';
 import { EMPTY_PREVIEW } from './preview';
 import { prepareSong, type PreparedSong } from './pipeline';
@@ -63,6 +64,12 @@ export type StudioInput =
       customWires?: readonly CustomWire[];
     };
 
+function resolveAuthor(override?: string, fallback?: string): string {
+  const raw = override !== undefined ? override : fallback;
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  return trimmed ? trimmed.slice(0, 100) : 'MusicboxMC';
+}
+
 function boundsOfRegions(regions: readonly RegionData[]) {
   let minX = Infinity,
     minY = Infinity,
@@ -101,15 +108,26 @@ function indexCircuit(
   initialRepeaters: readonly RepeaterEdit[] | undefined,
   initialMaxTick: number,
   customWires: readonly CustomWire[] | undefined,
+  wireParents?: Record<number, number>,
 ) {
   const ticks = new Map(placedEntries.map((p) => [`${p.x},${p.zBase}`, p.actual]));
   const notes: CircuitNote[] = [];
   const lanes: Lane[] = [];
+  const laneSources: number[][] | undefined = baseScore ? undefined : [];
   const lines: LinePoint[] = [];
   for (const track of tracks) {
     const lane = lanes.length;
     const extra = laneExtras.get(lane);
     const laneDelay = extra ? extra.laneDelayTicks : delay;
+    if (laneSources && !extra) {
+      laneSources.push(
+        track.sourceIndices.length > 0
+          ? [...new Set(track.sourceIndices)]
+          : track.trackIndex >= 0
+            ? [track.trackIndex]
+            : [],
+      );
+    }
     lanes.push(
       extra
         ? [
@@ -178,16 +196,44 @@ function indexCircuit(
     repeaterHints,
   );
 
+  // Snapshot pre-override note ticks and repeater delays so repeated exports compute exact
+  // last-note ticks from the live block states without accumulating deltas.
+  const builtTick = new Map(notes.map((n) => [n, n.t]));
+  const builtDelay = new Map<string, number>();
+  for (const [k, meta] of Object.entries(repeaters)) {
+    if (!meta.protectedReason) builtDelay.set(k, meta.delay);
+  }
+
   // Apply saved/initial repeater delay overrides before building the cell grid and sorting notes.
-  const activeRepeaters: RepeaterEdit[] = [];
+  const syncedWires: CustomWire[] | undefined = customWires?.length
+    ? customWires.map((w): CustomWire => ({
+        ...w,
+        cells: w.cells.map((c) => ({ ...c })),
+        ...(w.lane ? { lane: { ...w.lane } } : {}),
+      }))
+    : undefined;
   if (initialRepeaters?.length) {
+    // Reopening a MIDI project must use the same source identities as the unedited song.
+    if (!baseScore) notes.forEach((note, i) => (note.uid ??= i));
     const valid = validateRepeaterEdits(initialRepeaters, repeaters);
     applyRepeaterStates(valid, repeaters, repeaterRefs);
     for (const edit of valid) {
       const meta = repeaters[repeaterKey(edit.x, edit.y, edit.z)]!;
-      const deltaTicks = (edit.delay - meta.delay) * 2;
+      const prevDelay = meta.delay;
+      const deltaTicks = (edit.delay - prevDelay) * 2;
       meta.delay = edit.delay;
-      if (edit.delay !== meta.defaultDelay) activeRepeaters.push(edit);
+      if (deltaTicks !== 0 && syncedWires && edit.y === DEFAULT_LAYOUT_CONFIG.circuitY) {
+        for (const w of syncedWires) {
+          const cell = w.cells.find((c) => c.kind === 'repeater' && c.x === edit.x && c.z === edit.z);
+          if (!cell) continue;
+          cell.delay = edit.delay;
+          if (w.lane) w.lane.baseDelayRt += edit.delay - prevDelay;
+          if (meta.lane !== undefined && lanes[meta.lane]?.[6] !== undefined) {
+            lanes[meta.lane]![6] = (lanes[meta.lane]![6] ?? 0) + deltaTicks;
+          }
+          break;
+        }
+      }
       if (deltaTicks !== 0 && meta.lane !== undefined && meta.afterRootX !== undefined) {
         for (const n of notes) {
           if (n.lane === meta.lane && n.root >= meta.afterRootX) n.t += deltaTicks;
@@ -198,6 +244,12 @@ function indexCircuit(
       }
     }
     notes.sort((a, b) => a.t - b.t || a.z - b.z || a.x - b.x);
+  }
+  const activeRepeaters: RepeaterEdit[] = [];
+  for (const meta of Object.values(repeaters)) {
+    if (!meta.protectedReason && meta.delay !== meta.defaultDelay) {
+      activeRepeaters.push({ x: meta.x, y: meta.y, z: meta.z, delay: meta.delay });
+    }
   }
 
   const lookup = new Map(notes.map((n, i) => [n.x + ',' + n.z, i]));
@@ -237,8 +289,31 @@ function indexCircuit(
     throw new Error('无法关联音符盒和底座');
   }
 
+  function computeEffectiveMaxTick(): number {
+    if (!notes.length) return initialMaxTick;
+    const deltas: { lane: number; afterRootX: number; deltaTicks: number }[] = [];
+    for (const [k, meta] of Object.entries(repeaters)) {
+      if (meta.protectedReason || meta.lane === undefined || meta.afterRootX === undefined) continue;
+      const actualDelay = Number(repeaterRefs.get(k)?.properties?.delay ?? meta.delay);
+      const baseDelay = builtDelay.get(k) ?? meta.defaultDelay;
+      const deltaTicks = (actualDelay - baseDelay) * 2;
+      if (deltaTicks !== 0) {
+        deltas.push({ lane: meta.lane, afterRootX: meta.afterRootX, deltaTicks });
+      }
+    }
+    let maxT = 0;
+    for (const n of notes) {
+      let t = builtTick.get(n) ?? n.t;
+      for (const d of deltas) {
+        if (n.lane === d.lane && n.root >= d.afterRootX) t += d.deltaTicks;
+      }
+      if (t > maxT) maxT = t;
+    }
+    return maxT;
+  }
+
   // Validate the entire batch before changing any region retained for future exports.
-  function applyEdits(edits: readonly VoiceEdit[], repeaterEdits?: readonly RepeaterEdit[]) {
+  function applyEdits(edits: readonly VoiceEdit[], repeaterEdits?: readonly RepeaterEdit[]): number {
     for (const [id, key, n] of edits) {
       if (
         !Number.isInteger(id) ||
@@ -263,22 +338,42 @@ function indexCircuit(
       }
     }
     if (repeaterEdits !== undefined) applyRepeaterStates(repeaterEdits, repeaters, repeaterRefs);
+    return computeEffectiveMaxTick();
   }
-  const maxTick = notes.reduce((m, n) => Math.max(m, n.t), initialMaxTick);
+  const maxTick = notes.at(-1)?.t ?? initialMaxTick;
+  const view: {
+    cells: Int32Array;
+    palette: CellPalette;
+    notes: CircuitNote[];
+    lanes: Lane[];
+    laneSources?: number[][];
+    lines: LinePoint[];
+    total: number;
+    delay: number;
+    button: Vec3 | undefined;
+    repeaters: Record<string, RepeaterInfo>;
+    repeaterEdits: RepeaterEdit[];
+    customWires?: CustomWire[];
+    wireParents?: Record<number, number>;
+  } = {
+    cells,
+    palette,
+    notes,
+    lanes,
+    ...(laneSources ? { laneSources } : {}),
+    lines,
+    total: cursor / 4,
+    delay,
+    button,
+    repeaters: repeaters as Record<string, RepeaterInfo>,
+    repeaterEdits: activeRepeaters,
+  };
+  if (syncedWires?.length) {
+    view.customWires = syncedWires;
+    view.wireParents = wireParents;
+  }
   return {
-    view: {
-      cells,
-      palette,
-      notes,
-      lanes,
-      lines,
-      total: cursor / 4,
-      delay,
-      button,
-      repeaters: repeaters as Record<string, RepeaterInfo>,
-      repeaterEdits: activeRepeaters,
-      ...(customWires?.length ? { customWires: [...customWires] } : {}),
-    },
+    view,
     maxTick,
     applyEdits,
   };
@@ -344,6 +439,7 @@ function prepareWireOnlySketch(
     initialRepeaters,
     merged.maxTick,
     customWires,
+    merged.wireParents,
   );
 
   // Add the empty starter lane (z = 0) if no custom wire claimed z = 0 so users can still write on z = 0.
@@ -368,11 +464,12 @@ function prepareWireOnlySketch(
   assertLitematicVolume(merged.regions);
 
   const baseBpm = Number.isFinite(bpm) && bpm > 0 ? bpm : 120;
+  const baseTps = options.baseTps ?? BASE_TPS;
   const syntheticSong: SongModel = {
     name,
     ppq: 480,
     baseBpm,
-    durationSec: Math.max(0.5, circuit.maxTick / 20),
+    durationSec: Math.max(0.5, tickToSeconds(circuit.maxTick, baseTps)),
     timeSignature: [4, 4],
     tempos: [{ ticks: 0, timeSec: 0, bpm: baseBpm }],
     tracks: circuit.view.lanes.map((l, i) => ({
@@ -389,12 +486,12 @@ function prepareWireOnlySketch(
           midi: 60,
           velocity: 1,
           channel: 0,
-          timeSec: n.tick / 20,
-          durationSec: 0.1,
+          timeSec: tickToSeconds(n.tick, baseTps),
+          durationSec: tickToSeconds(2, baseTps),
         })),
     })),
   };
-  const summary = summarizeSong(syntheticSong, filename, filename, 20);
+  const summary = summarizeSong(syntheticSong, filename, filename, baseTps);
   const result: GenerateResult = {
     ...summary,
     success: true,
@@ -431,12 +528,17 @@ function prepareWireOnlySketch(
   return {
     result,
     view: circuit.view,
-    encode(edits: readonly VoiceEdit[] = [], editedName?: string, repeaterEdits?: readonly RepeaterEdit[]) {
-      circuit.applyEdits(edits, repeaterEdits);
+    encode(
+      edits: readonly VoiceEdit[] = [],
+      editedName?: string,
+      repeaterEdits?: readonly RepeaterEdit[],
+      editedAuthor?: string,
+    ) {
+      const effectiveTicks = circuit.applyEdits(edits, repeaterEdits);
       return serializeLitematic(merged.regions, {
         name: editedName ?? name,
-        author: options.author ?? 'MusicboxMC',
-        description: `MusicboxMC — ${circuit.view.lanes.length} 轨 / ${circuit.maxTick} ticks`,
+        author: resolveAuthor(editedAuthor, options.author),
+        description: `MusicboxMC — ${circuit.view.lanes.length} 轨 / ${effectiveTicks} ticks`,
         dataVersion: MC_1_20_4_DATA_VERSION,
         version: LITEMATIC_VERSION_1_20_4,
       });
@@ -449,9 +551,14 @@ export function prepareEditor(input: StudioInput, filename: string, options: Gen
   const customWires = input.customWires?.length ? input.customWires : undefined;
   const customLineIds = new Set((customWires ?? []).filter((w) => w.lane).map((w) => w.lane!.line));
 
+  let baseScore: ScoreNote[] | undefined;
+  const customNotes: ScoreNote[] = [];
   if ('score' in input) {
-    const baseScore = input.score.filter((n) => !customLineIds.has(n.line));
-    const customNotes = input.score.filter((n) => customLineIds.has(n.line));
+    baseScore = [];
+    for (const note of input.score) {
+      if (customLineIds.has(note.line)) customNotes.push(note);
+      else baseScore.push(note);
+    }
     if (baseScore.length === 0 && customWires?.length) {
       return prepareWireOnlySketch(
         filename,
@@ -464,13 +571,16 @@ export function prepareEditor(input: StudioInput, filename: string, options: Gen
     }
   }
 
-  const baseScore = 'score' in input ? input.score.filter((n) => !customLineIds.has(n.line)) : undefined;
-  const customNotes = 'score' in input ? input.score.filter((n) => customLineIds.has(n.line)) : [];
-
   const song =
     'song' in input
       ? input.song
-      : songFromScore(baseScore!, filename.replace(/\.midi?$/i, ''), input.laneNames, input.bpm);
+      : songFromScore(
+          baseScore!,
+          filename.replace(/\.midi?$/i, ''),
+          input.laneNames,
+          input.bpm,
+          options.baseTps,
+        );
   if (song.tracks.reduce((n, t) => n + t.notes.length, 0) + customNotes.length > MAX_SCORE_NOTES)
     throw new Error('超过 10 万音，请分段导入');
 
@@ -488,7 +598,7 @@ export function prepareEditor(input: StudioInput, filename: string, options: Gen
           centerLead: false,
           leadTrackIndex: 0,
           instrumentMode: 'native',
-          baseTps: 20,
+          baseTps: options.baseTps ?? BASE_TPS,
           smartSelection: false,
           laneSharing: false,
         };
@@ -517,8 +627,13 @@ export function prepareEditor(input: StudioInput, filename: string, options: Gen
     return {
       result,
       view,
-      encode(_edits: readonly VoiceEdit[] = [], name?: string) {
-        return encode(name);
+      encode(
+        _edits: readonly VoiceEdit[] = [],
+        name?: string,
+        _repeaterEdits?: readonly RepeaterEdit[],
+        author?: string,
+      ) {
+        return encode(name, author);
       },
     };
   }
@@ -532,6 +647,7 @@ export function prepareEditor(input: StudioInput, filename: string, options: Gen
     { line: number; startX: number; laneDelayTicks: number; name: string }
   >();
   let repeaterHints: Map<string, CustomRepeaterHint> | undefined;
+  let wireParents: Record<number, number> | undefined;
   let finalEncode = encode;
 
   if (customWires?.length) {
@@ -552,6 +668,7 @@ export function prepareEditor(input: StudioInput, filename: string, options: Gen
     allPlaced = [...result.placed, ...merged.placed];
     maxTick = merged.maxTick;
     repeaterHints = merged.repeaterHints;
+    wireParents = merged.wireParents;
     for (const m of merged.laneMeta) {
       laneExtras.set(baseLaneCount + m.laneIndexOffset, {
         line: m.line,
@@ -567,11 +684,11 @@ export function prepareEditor(input: StudioInput, filename: string, options: Gen
     result.stats.noteBlockCount += customNotes.length;
     const baseName = song.name || filename;
     assertLitematicVolume(allRegions);
-    finalEncode = (editedName?: string) =>
+    finalEncode = (editedName?: string, editedAuthor?: string, editedTicks?: number) =>
       serializeLitematic(allRegions, {
         name: editedName ?? baseName,
-        author: options.author ?? 'MusicboxMC',
-        description: `MusicboxMC — ${allTracks.length} 轨 / ${maxTick} ticks`,
+        author: resolveAuthor(editedAuthor, options.author),
+        description: `MusicboxMC — ${allTracks.length} 轨 / ${editedTicks ?? maxTick} ticks`,
         dataVersion: MC_1_20_4_DATA_VERSION,
         version: LITEMATIC_VERSION_1_20_4,
       });
@@ -591,6 +708,7 @@ export function prepareEditor(input: StudioInput, filename: string, options: Gen
     input.repeaters,
     maxTick,
     customWires,
+    wireParents,
   );
   result.stats.tickCount = circuit.maxTick;
   result.stats.circuitBlocks = circuit.view.total;
@@ -598,9 +716,14 @@ export function prepareEditor(input: StudioInput, filename: string, options: Gen
   return {
     result,
     view: circuit.view,
-    encode(edits: readonly VoiceEdit[] = [], name?: string, repeaterEdits?: readonly RepeaterEdit[]) {
-      circuit.applyEdits(edits, repeaterEdits);
-      return finalEncode(name);
+    encode(
+      edits: readonly VoiceEdit[] = [],
+      name?: string,
+      repeaterEdits?: readonly RepeaterEdit[],
+      author?: string,
+    ) {
+      const effectiveTicks = circuit.applyEdits(edits, repeaterEdits);
+      return finalEncode(name, author, effectiveTicks);
     },
   };
 }

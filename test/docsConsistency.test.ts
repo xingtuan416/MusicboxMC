@@ -12,7 +12,8 @@ import { join } from 'node:path';
 const DOC_DIR = 'docs';
 const ROOT_DOCS = ['README.md', 'AGENTS.md'];
 
-// Reference documents can use current names. The changelog may cite removed names.
+// Reference documents can use current names. Historical snapshots may cite removed paths/names.
+const HISTORICAL_DOCS = new Set(['docs/CHANGELOG.md', 'docs/ALL-ISSUES-AUDIT-REPORT.md']);
 const CURRENT_DOCS = [
   'docs/logic-guide.md',
   'docs/constants.md',
@@ -52,6 +53,7 @@ describe('documentation stays in sync with the repository', () => {
   it('only mentions files that exist', () => {
     const missing: string[] = [];
     for (const doc of allDocs()) {
+      if (HISTORICAL_DOCS.has(doc)) continue;
       for (const path of referencedPaths(read(doc))) {
         if (EXTERNAL_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
         if (!existsSync(path)) missing.push(doc + ' -> ' + path);

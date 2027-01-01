@@ -22,6 +22,15 @@ const colors = {
   note_block: '#965531',
 };
 
+export function textureSeed(type) {
+  let hash = 2166136261;
+  for (let i = 0; i < type.length; i++) {
+    hash ^= type.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) % 2147483646) + 1;
+}
+
 function paint(type, base) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 16;
@@ -30,7 +39,7 @@ function paint(type, base) {
     g.fillStyle = c;
     g.fillRect(x, y, w, h);
   }
-  let seed = type.charCodeAt(0);
+  let seed = textureSeed(type);
   const random = (n) => {
     seed = (seed * 48271) % 2147483647;
     return Math.floor((seed * n) / 2147483647);

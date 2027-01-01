@@ -2,16 +2,22 @@
 // live preview of real base blocks, dust directions, distance repeaters, crosstalk/occupancy checks,
 // and branching out new playable tracks from the start power network.
 import { studio } from './session.js';
-import { $, canvas, clamp, keyOf, on, toast } from './ui.js';
+import { $, canvas, clamp, dialog, keyOf, on, toast } from './ui.js';
 import { LEFT_AXIS_W, RULER_H, request, setMode, updateCanvasCursor } from './viewport.js';
 import { pause } from './playback.js';
 import { clearInk, leavePen } from './pencil.js';
 import { clearRuler } from './timeline.js';
 import { projectView } from './inspect.js';
 import { setMarquee } from './selection.js';
-import { replayChange } from './history.js';
+import { noteData, pushHistory, replayChange } from './history.js';
 import { tile } from './blocks.js';
-import { analyzePowerSources, appendOrthogonalCell, dirBetween, planCustomWire } from './wirePlan.js';
+import {
+  analyzePowerSources,
+  analyzeWireDeletion,
+  appendOrthogonalCell,
+  dirBetween,
+  planCustomWire,
+} from './wirePlan.js';
 
 export function leaveWire() {
   if (!studio.wire && !studio.wireDrag) return;
@@ -149,11 +155,42 @@ export function endWireDrag(e) {
     plus: [],
     minus: [],
     wireAdd: wire,
+    unpowered: !plan.powered,
   };
   replayChange(op, 2, () => {
-    studio.past.push(op);
-    studio.future = [];
+    pushHistory(op);
   });
+  return true;
+}
+
+export function requestDeleteCustomWire(wireId) {
+  if (studio.saving || studio.pending || studio.reflow) return false;
+  const impact = analyzeWireDeletion(wireId, studio.customWires, studio.events, studio.model.wireParents);
+  if (!impact?.target) return false;
+  const commit = () => {
+    const op = {
+      name: '删除红石线',
+      plus: [],
+      minus: impact.removedNotes.map(noteData),
+      wireRemove: impact.removedWires,
+    };
+    replayChange(op, 2, () => {
+      pushHistory(op);
+    });
+  };
+  if (impact.dependentWires.length > 0 || impact.removedNotes.length > 0) {
+    const parts = [];
+    if (impact.removedNotes.length > 0) parts.push(impact.removedNotes.length + ' 个依赖音符');
+    if (impact.dependentWires.length > 0) parts.push(impact.dependentWires.length + ' 条依赖支线');
+    dialog(
+      '删除自绘红石线？',
+      '删除这条红石线会同时移除 ' + parts.join(' 和 ') + '。\n\n删除后仍可按 Ctrl+Z 撤销恢复。',
+      '确认删除',
+      commit,
+    );
+    return true;
+  }
+  commit();
   return true;
 }
 
@@ -268,12 +305,12 @@ export function drawWireOverlay(g, s) {
     const parts = [plan.wire.lane ? '扩出新主线（Z ' + plan.wire.lane.z + '）' : '红石线'];
     parts.push(plan.wire.cells.length + ' 格');
     if (plan.repeatersAdded) parts.push('自动补 ' + plan.repeatersAdded + ' 个中继器');
-    if (!plan.powered) parts.push('未接电源');
+    if (!plan.powered) parts.push('未接电源 · 需从金块或亮起红石线起笔');
     text = parts.join(' · ');
   }
   tip.textContent = text;
   tip.hidden = !text;
-  tip.className = !plan.valid && !plan.pending ? 'bad' : plan.pending ? 'wait' : '';
+  tip.className = !plan.valid && !plan.pending ? 'bad' : plan.pending ? 'wait' : !plan.powered ? 'warn' : '';
   const width = tip.offsetWidth;
   tip.style.left = clamp(tipX - width / 2, LEFT_AXIS_W + 4, Math.max(5, studio.W - width - 6)) + 'px';
   const top = tipY - s * 0.5 - 42;

@@ -174,6 +174,15 @@ export function gmInstrument(program: number | undefined): NoteBlockInstrument |
 interface NameAlias {
   alias: string;
   instrument: NoteBlockInstrument;
+  pattern: RegExp | null;
+}
+
+const CJK = /[\u4e00-\u9fff]/;
+
+function compileAliasPattern(alias: string): RegExp | null {
+  if (CJK.test(alias)) return null;
+  const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^a-z0-9])${escaped}[0-9]*([^a-z0-9]|$)`, 'i');
 }
 
 /**
@@ -308,23 +317,15 @@ const NAME_ALIASES: readonly NameAlias[] = (
     ['筝', 'banjo'],
   ] as Array<[string, NoteBlockInstrument]>
 )
-  .map(([alias, instrument]) => ({ alias, instrument }))
+  .map(([alias, instrument]) => ({ alias, instrument, pattern: compileAliasPattern(alias) }))
   .sort((a, b) => b.alias.length - a.alias.length);
-
-const CJK = /[\u4e00-\u9fff]/;
-
-function aliasMatches(name: string, alias: string): boolean {
-  if (CJK.test(alias)) return name.includes(alias);
-  const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^a-z0-9])${escaped}[0-9]*([^a-z0-9]|$)`, 'i').test(name);
-}
 
 /** Instrument named by a track title, or null when the title says nothing usable. */
 export function instrumentFromName(name: string): NoteBlockInstrument | null {
   if (!name) return null;
   const normalized = name.replace(/_/g, ' ').replace(/\s+/g, ' ');
-  for (const { alias, instrument } of NAME_ALIASES) {
-    if (aliasMatches(normalized, alias)) return instrument;
+  for (const { alias, instrument, pattern } of NAME_ALIASES) {
+    if (pattern ? pattern.test(normalized) : normalized.includes(alias)) return instrument;
   }
   return null;
 }

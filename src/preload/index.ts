@@ -9,8 +9,6 @@ import type {
   SmartPlanResult,
 } from '../main/service';
 import type { Preferences } from '../main/preferences';
-import type { AuditionSamples } from '../main/auditionSamples';
-import type { NoteBlockInstrument } from '../core/palette/instruments';
 
 /** Facts the About section states about this build. */
 export interface AppInfo {
@@ -57,8 +55,6 @@ export interface MusicboxApi {
   saveResourcePack(): Promise<string | null>;
   /** Parse only, without generating circuits */
   analyze(path: string): Promise<AnalyzeResult>;
-  /** Read Minecraft's fixed note-block samples for the requested instruments. */
-  auditionSamples(instruments: NoteBlockInstrument[], download?: boolean): Promise<AuditionSamples>;
   /** Check without encoding, or export to an authorized target. */
   generate(
     path: string,
@@ -101,6 +97,10 @@ export interface MusicboxApi {
   saveReport(content: string, suggestedName?: string): Promise<string | null>;
   /** The window is frameless, so its buttons come through here. */
   windowControl(action: WindowAction): Promise<void>;
+  /** Subscribe to main-process window close requests to check for unsaved edits. */
+  onCloseRequest(handler: () => void): void;
+  /** Answer a pending main-process window close request ('close' or 'ask'). */
+  replyClose(decision: 'close' | 'ask'): void;
 }
 
 const api: MusicboxApi = {
@@ -113,7 +113,6 @@ const api: MusicboxApi = {
   demoMidi: () => ipcRenderer.invoke('song:demo-path'),
   saveResourcePack: () => ipcRenderer.invoke('dialog:save-resource-pack'),
   analyze: (path) => ipcRenderer.invoke('song:analyze', path),
-  auditionSamples: (instruments, download) => ipcRenderer.invoke('audition:samples', instruments, download),
   generate: (path, options, output, id, revision) =>
     ipcRenderer.invoke('song:generate', path, options, output, id, revision),
   cancelGeneration: (id) => ipcRenderer.invoke('song:cancel', id),
@@ -129,6 +128,11 @@ const api: MusicboxApi = {
   },
   pathForFile: (file) => webUtils.getPathForFile(file),
   windowControl: (action) => ipcRenderer.invoke('window:control', action),
+  onCloseRequest: (handler) => {
+    ipcRenderer.on('window:close-request', () => handler());
+    ipcRenderer.send('window:guard-ready');
+  },
+  replyClose: (decision) => ipcRenderer.send('window:close-reply', decision),
   chooseOutput: (suggestedName) => ipcRenderer.invoke('dialog:choose-output', suggestedName),
   getPreferences: () => ipcRenderer.invoke('prefs:get'),
   setPreferences: (patch) => ipcRenderer.invoke('prefs:set', patch),

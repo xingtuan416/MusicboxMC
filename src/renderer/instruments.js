@@ -10,19 +10,19 @@ const INSTRUMENT_NAMES = {
   harp: '竖琴',
   bass: '贝斯',
   basedrum: '底鼓',
-  snare: '军鼓',
+  snare: '小军鼓',
   hat: '踩镲',
   guitar: '吉他',
   flute: '长笛',
   bell: '铃铛',
-  chime: '钟琴',
+  chime: '风铃',
   xylophone: '木琴',
   iron_xylophone: '铁木琴',
   cow_bell: '牛铃',
   didgeridoo: '迪吉里杜管',
-  bit: '比特',
-  banjo: '班卓',
-  pling: '电钢琴',
+  bit: '方波',
+  banjo: '班卓琴',
+  pling: '电子琴',
 };
 
 /** [low, high] MIDI range; null for the fixed-pitch drums. */
@@ -46,7 +46,7 @@ const INSTRUMENT_RANGES = {
 };
 
 function instrumentName(id) {
-  if (id === 'piano') return '钢琴扩展';
+  if (id === 'piano') return '扩展钢琴';
   if (id === 'drums') return '打击乐';
   return INSTRUMENT_NAMES[id] || id;
 }

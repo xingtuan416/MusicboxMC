@@ -1,5 +1,5 @@
 import { $, canvas, clamp, keyOf, on, side, toast } from './ui.js';
-import { studio } from './session.js';
+import { studio, tickLabel } from './session.js';
 import { pause } from './playback.js';
 import { projectView } from './inspect.js';
 import { setMarquee } from './selection.js';
@@ -15,24 +15,25 @@ import {
 } from './viewport.js';
 import { clearRuler } from './timeline.js';
 import { initAudio } from './audio.js';
-import { replayChange } from './history.js';
+import { pushHistory, replayChange } from './history.js';
 import { splitTick } from './edits.js';
 import { leaveWire } from './wire.js';
 function syncPenPanel() {
   $('penPanel').hidden = !studio.pen;
   $('penHelp').textContent =
     studio.penKind === 'push'
-      ? '从落点起，所有轨道后移 0.1 秒。'
+      ? '从落点起，所有轨道后移 ' + tickLabel(2) + '。'
       : studio.penKind === 'chord'
         ? '点现有音符附近，添加同时发声的音。'
         : !studio.events.length
           ? '在金块右侧放下第一个音。'
           : '点两音之间插入，上下加和弦，向右续写。';
-  $('stepDuration').textContent = (studio.spacing / 10).toFixed(1) + ' 秒';
+  $('stepDuration').textContent = tickLabel(studio.spacing * 2);
   for (const b of document.querySelectorAll('[data-pen]'))
     b.setAttribute('aria-pressed', String(b.dataset.pen === studio.penKind));
   for (const b of document.querySelectorAll('[data-step]'))
     b.setAttribute('aria-pressed', String(+b.dataset.step === studio.spacing));
+  if (studio.pen) updateCanvasCursor();
 }
 
 function leavePen() {
@@ -162,7 +163,7 @@ function candidate(p) {
     const u = left ? left.end : startX - 0.5;
     const ratio = clamp((x - u) / Math.max(1, right.x - u), 0, 1);
     tick = splitTick(begin, end, ratio, push);
-    if (tick == null) return { bad: '间隔不足 · 按住 Alt 插入 0.1 秒', x, z: row };
+    if (tick == null) return { bad: '间隔不足 · 按住 Alt 插入 ' + tickLabel(2), x, z: row };
     if (push) {
       kind = 'push';
       shiftAt = tick;
@@ -229,8 +230,7 @@ function commitAt(p) {
   clearInk(true);
   replayChange(op, 2, () => {
     studio.nextUid++;
-    studio.past.push(op);
-    studio.future = [];
+    pushHistory(op);
   });
 }
 

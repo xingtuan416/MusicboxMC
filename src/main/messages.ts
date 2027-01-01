@@ -26,26 +26,26 @@ const CORE_ERROR_TEXT: Record<CoreErrorCode, (details: CoreErrorDetails) => stri
 
   START_WIRING_UNALIGNED: () => '入口没有对齐，无法安全接线。请关闭自动接线后重试。',
   START_WIRING_CROWDED: () => '入口过近，无法隔离支路。请关闭自动接线后重试。',
-  FORCED_INVALID_CONFIG: () => '强制合并要求有效的 TPS、电路层坐标和主线间距',
-  FORCED_SUPPORT_LAYER: () => '强制合并要求支撑层位于电路层正下方',
-  FORCED_INVALID_NOTE_TIME: () => '强制合并音符时间必须是非负整数游戏刻',
+  FORCED_INVALID_CONFIG: () => '全曲一条主线要求有效的 TPS、电路层坐标和主线间距',
+  FORCED_SUPPORT_LAYER: () => '全曲一条主线要求支撑层位于电路层正下方',
+  FORCED_INVALID_NOTE_TIME: () => '全曲一条主线音符时间必须是非负整数游戏刻',
   FORCED_BRANCH_TOO_DEEP: (d) =>
-    `强制合并峰值 ${value(d, 'peakNotes')} 音需要 ${value(d, 'branchDelay')} 红石刻同步补偿，` +
+    `全曲一条主线峰值 ${value(d, 'peakNotes')} 音需要 ${value(d, 'branchDelay')} 红石刻同步补偿，` +
     `主线需 ${value(d, 'mainRun')} 格连续红石粉，超过安全预算 ${value(d, 'maxPadRun')}；未生成投影`,
-  FORCED_SUPPORT_IS_AIR: () => '强制合并的红石粉和中继器支撑方块不能为空气',
-  FORCED_COORDINATE_CONFLICT: (d) => `强制合并电路坐标冲突：${value(d, 'position')}`,
+  FORCED_SUPPORT_IS_AIR: () => '全曲一条主线的红石粉和中继器支撑方块不能为空气',
+  FORCED_COORDINATE_CONFLICT: (d) => `全曲一条主线电路坐标冲突：${value(d, 'position')}`,
 
-  FORCED_VALIDATION_BLOCK_OVERLAP: (d) => `强制合并校验：方块重叠 ${value(d, 'position')}`,
-  FORCED_VALIDATION_TAP_MISMATCH: () => '强制合并校验：音群时刻数不一致',
-  FORCED_VALIDATION_MISSING_SUPPORT: (d) => `强制合并校验：缺少支撑方块 ${value(d, 'position')}`,
-  FORCED_VALIDATION_UNREGISTERED_NOTE: (d) => `强制合并校验：未登记音符盒 ${value(d, 'position')}`,
-  FORCED_VALIDATION_BAD_REPEATER: (d) => `强制合并校验：无效中继器状态 ${value(d, 'position')}`,
-  FORCED_VALIDATION_REPEATER_LOCKED: (d) => `强制合并校验：中继器可能被侧向锁定 ${value(d, 'position')}`,
-  FORCED_VALIDATION_NO_ENTRY: () => '强制合并校验：缺少单主线接电入口',
+  FORCED_VALIDATION_BLOCK_OVERLAP: (d) => `全曲一条主线校验：方块重叠 ${value(d, 'position')}`,
+  FORCED_VALIDATION_TAP_MISMATCH: () => '全曲一条主线校验：音群时刻数不一致',
+  FORCED_VALIDATION_MISSING_SUPPORT: (d) => `全曲一条主线校验：缺少支撑方块 ${value(d, 'position')}`,
+  FORCED_VALIDATION_UNREGISTERED_NOTE: (d) => `全曲一条主线校验：未登记音符盒 ${value(d, 'position')}`,
+  FORCED_VALIDATION_BAD_REPEATER: (d) => `全曲一条主线校验：无效中继器状态 ${value(d, 'position')}`,
+  FORCED_VALIDATION_REPEATER_LOCKED: (d) => `全曲一条主线校验：中继器可能被侧向锁定 ${value(d, 'position')}`,
+  FORCED_VALIDATION_NO_ENTRY: () => '全曲一条主线校验：缺少单主线接电入口',
   FORCED_VALIDATION_UNREACHABLE: (d) =>
-    `强制合并校验：信号无法到达 ${value(d, 'block')} (${value(d, 'position')})`,
+    `全曲一条主线校验：信号无法到达 ${value(d, 'block')} (${value(d, 'position')})`,
   FORCED_VALIDATION_WRONG_TICK: (d) =>
-    `强制合并校验：音符盒 (${value(d, 'position')}) 实际 ${value(d, 'actual')} 游戏刻，` +
+    `全曲一条主线校验：音符盒 (${value(d, 'position')}) 实际 ${value(d, 'actual')} 游戏刻，` +
     `期望 ${value(d, 'expected')}`,
 
   MIDI_UNSUPPORTED_FORMAT: () => '只支持 MIDI 格式 0 和 1。请将独立片段分别另存为 MIDI，再逐一导入。',

@@ -11,6 +11,8 @@
 
 ## 一、时间与网格
 
+下表时长按默认 20 TPS 计算。变更基准 TPS 后，每游戏刻为 `1 / TPS` 秒。中继器每档仍为 2 游戏刻，石质按钮仍持续 20 游戏刻。
+
 | 量                    | 值                                                   | 来源                  | 位置                                              |
 | --------------------- | ---------------------------------------------------- | --------------------- | ------------------------------------------------- |
 | 每游戏刻              | 20 TPS，1 tick = 50ms                                | [游戏事实]            | `src/core/tempo/tick.ts`                          |
@@ -31,7 +33,7 @@
 | 普通轨道同时音上限   | 29 个（2×dMax+1，dMax 默认 14）                      | [仓库约定]      | `src/core/layout/model.ts`                                     |
 | 强制合并紧凑路径上限 | 27 个（= 2×(14−1)+1，且随 dMax 更小）                | [仓库约定]      | `src/core/layout/forced.ts`                                    |
 | 用户可设的 dMax      | 1..14（超出被夹回；`chordCapacity` 把设置换成 2d+1） | [仓库约定]      | `src/core/layout/model.ts`、`src/main/options.ts`              |
-| 默认 dMax            | 14                                                   | [仓库约定]      | `src/core/layout/index.ts`、`src/renderer/app.js`              |
+| 默认 dMax            | 14                                                   | [仓库约定]      | `src/core/layout/index.ts`、`src/renderer/studio/settings.js`  |
 | 电路层 / 地板层      | `circuitY = 1`、`floorY = 0`                         | [仓库约定]      | `src/core/layout/index.ts`                                     |
 | 轨道默认中心距       | `auto`（= 每轨自己和弦行 + 恰好 1 行空白）           | [仓库约定]      | `src/core/layout/index.ts`                                     |
 | 音符盒单跳传导       | 只向相邻一格传电（≤3 音的和弦靠它）                  | [游戏事实]      | `src/core/layout/model.ts`                                     |
@@ -55,15 +57,15 @@
 
 ## 四、智能分流（30 / 48 阈值）
 
-| 量                                                                                                               | 值                             | 来源                              | 位置                                   |
-| ---------------------------------------------------------------------------------------------------------------- | ------------------------------ | --------------------------------- | -------------------------------------- |
-| 紧凑阈值：听距半径 < 30 格只允许稀疏借道                                                                         | 30 格                          | [仓库约定]                        | `src/main/smartSelection.ts`           |
-| 听距阈值：能进 48 格半径的最窄者胜                                                                               | 48 格                          | [游戏事实] + [仓库约定]（见下节） | `src/main/smartSelection.ts`           |
+| 量                                                                                                               | 值                           | 来源                              | 位置                                               |
+| ---------------------------------------------------------------------------------------------------------------- | ---------------------------- | --------------------------------- | -------------------------------------------------- |
+| 紧凑阈值：听距半径 < 30 格只允许稀疏借道                                                                         | 30 格                        | [仓库约定]                        | `src/main/smartSelection.ts`                       |
+| 听距阈值：能进 48 格半径的最窄者胜                                                                               | 48 格                        | [游戏事实] + [仓库约定]（见下节） | `src/main/smartSelection.ts`                       |
 | `hearingRadius` 是从玩家跟听行到所有音符盒的最大 Z 距离。比较阈值时使用半径，详见 `src/core/layout/hearing.ts`。 |
-| 并列时的偏好顺序                                                                                                 | 借道 → 同乐器合并 → 强制合并   | [仓库约定]                        | `src/main/smartSelection.ts`           |
-| 候选是否可用                                                                                                     | 必须实测宽度，不用估算         | [实现选择]                        | `src/main/smartSelection.ts`           |
-| 同乐器 / 强制合并的适用范围                                                                                      | 只对多乐器曲生效               | [仓库约定]                        | `src/main/smartSelection.ts`           |
-| 强制合并时的借道 / 取电                                                                                          | 两者都不适用，界面直接隐藏卡片 | [实现选择]                        | `src/renderer/app.js`（`syncSummary`） |
+| 并列时的偏好顺序                                                                                                 | 借道 → 同乐器合并 → 强制合并 | [仓库约定]                        | `src/main/smartSelection.ts`                       |
+| 候选是否可用                                                                                                     | 必须实测宽度，不用估算       | [实现选择]                        | `src/main/smartSelection.ts`                       |
+| 同乐器 / 强制合并的适用范围                                                                                      | 只对多乐器曲生效             | [仓库约定]                        | `src/main/smartSelection.ts`                       |
+| 强制合并时的借道 / 取电                                                                                          | 单一主线，两者都不适用       | [实现选择]                        | `src/main/pipeline.ts`、`src/core/layout/index.ts` |
 
 判据写在 `decideMerge`。不合并的**听距半径**小于 30 格时，只有节省轨道且在听距预算内的借道会被采纳。达到 30 格后按实测结果比较合并候选。
 
@@ -91,15 +93,15 @@
 
 ## 七、借道（稀疏音轨并轨）
 
-| 量                   | 值                                      | 来源            | 位置                                                          |
-| -------------------- | --------------------------------------- | --------------- | ------------------------------------------------------------- |
-| 「稀疏」的音符数上限 | 50（少于 50 个音算稀疏）                | [仓库约定]      | `src/core/arrangement/laneSharing.ts`、`src/renderer/app.js`  |
-| 收集轨最少音符数     | 50，且至少 2 条轨道                     | [仓库约定]      | `src/core/arrangement/laneSharing.ts`                         |
-| 合并后能否再借       | 可以，但禁止新建收集轨                  | [仓库约定]      | `src/core/arrangement/laneSharing.ts`、`src/main/pipeline.ts` |
-| 能否借的容量判据     | 叠加后每个 tick 的个数 ≤ `2 × dMax + 1` | [游戏事实] 推导 | `src/core/arrangement/laneSharing.ts`                         |
-| 界面里可设的稀疏上限 | 1..500（超出不采信）                    | [仓库约定]      | `src/main/options.ts`                                         |
-| 折轨接受条件         | 轨道更少 且 听距半径 ≤ max(原半径, 48)  | [仓库约定]      | `src/main/pipeline.ts`（`attemptLaneFold`）                   |
-| 借道接受条件         | 同上（`attemptShare`）                  | [仓库约定]      | `src/main/pipeline.ts`（`attemptShare`）                      |
+| 量                   | 值                                      | 来源            | 位置                                                                     |
+| -------------------- | --------------------------------------- | --------------- | ------------------------------------------------------------------------ |
+| 「稀疏」的音符数上限 | 50（少于 50 个音算稀疏）                | [仓库约定]      | `src/core/arrangement/laneSharing.ts`、`src/renderer/studio/settings.js` |
+| 收集轨最少音符数     | 50，且至少 2 条轨道                     | [仓库约定]      | `src/core/arrangement/laneSharing.ts`                                    |
+| 合并后能否再借       | 可以，但禁止新建收集轨                  | [仓库约定]      | `src/core/arrangement/laneSharing.ts`、`src/main/pipeline.ts`            |
+| 能否借的容量判据     | 叠加后每个 tick 的个数 ≤ `2 × dMax + 1` | [游戏事实] 推导 | `src/core/arrangement/laneSharing.ts`                                    |
+| 界面里可设的稀疏上限 | 1..500（超出不采信）                    | [仓库约定]      | `src/main/options.ts`                                                    |
+| 折轨接受条件         | 轨道更少 且 听距半径 ≤ max(原半径, 48)  | [仓库约定]      | `src/main/pipeline.ts`（`attemptLaneFold`）                              |
+| 借道接受条件         | 同上（`attemptShare`）                  | [仓库约定]      | `src/main/pipeline.ts`（`attemptShare`）                                 |
 
 ## 八、取电（消除长车头）
 
@@ -152,7 +154,7 @@
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ---------- | -------------------------------------------------------------- |
 | 1.20.4 dataVersion | 3700                                                                                                                           | [游戏事实] | `src/core/litematic/serialize.ts`                              |
 | litematic 版本     | 6                                                                                                                              | [游戏事实] | `src/core/litematic/serialize.ts`                              |
-| 压缩               | gzip                                                                                                                           | [实现选择] | `src/main/generate.ts`、`web/worker.ts`                        |
+| 压缩               | gzip（Studio 双端 Worker 用 `CompressionStream('gzip')`，旧 Node 路径用 `zlib`）                                               | [实现选择] | `web/worker.ts`、`src/main/generate.ts`                        |
 | region 内方块索引  | `y × (sizeX × sizeZ) + z × sizeX + x`                                                                                          | [格式事实] | `src/core/litematic/serialize.ts`                              |
 | 每个 region        | 一条轨道一个（注释牌 `trackIndex = -2`、自动接线启动区 `trackIndex = -3` 各独立占一区）；被借道走廊穿过的高和弦轨道按 Z 行拆带 | [仓库约定] | `src/core/layout/regions.ts`、`src/core/layout/startWiring.ts` |
 
@@ -197,41 +199,37 @@
 
 ## 十五、界面与性能参数
 
-网页版单个 MIDI 最多 5 MiB、100,000 音符和 512 条逻辑音轨，单次任务限时 60 秒，见 `web/app.js` 和 `web/worker.ts`。桌面版 MIDI 上限为 50 MiB，见 `src/main/sourceRevision.ts`。
+双端单个 MIDI 最多 50 MiB、100,000 音符和 512 条逻辑音轨，见 `src/renderer/studio/platform.js`、`web/worker.ts` 和 `src/main/sourceRevision.ts`；`.musicbox` 工程文件上限为 80 MiB，见 `src/renderer/studio/projectFile.js`。
 
-| 量                            | 值                               | 位置                                  |
-| ----------------------------- | -------------------------------- | ------------------------------------- |
-| 预览基础格宽                  | 38 px                            | `src/renderer/previewGeometry.js`     |
-| 预览左槽 / 标尺               | 150 px / 28 px                   | `src/renderer/previewGeometry.js`     |
-| 格宽范围                      | 4–72 px                          | `src/renderer/previewGeometry.js`     |
-| 细节层最小格宽 / 徽标最小格宽 | 24 / 26 px                       | `src/renderer/previewGeometry.js`     |
-| 可读字号对应格宽              | 28 px                            | `src/renderer/preview.js`             |
-| 画布最小尺寸                  | 320 × 200 px                     | `src/renderer/preview.js`             |
-| 区域配色数                    | 7                                | `src/renderer/preview.js`             |
-| 预览瓦片边长                  | 384 px                           | `src/renderer/previewGeometry.js`     |
-| 瓦片缓存张数                  | `max(16, 视口瓦片数 × 2)`（LRU） | `src/renderer/preview.js`             |
-| 提示条数显示上限              | 500                              | `src/renderer/warningText.js`         |
-| 开发者日志上限                | 400 条                           | `src/renderer/devmode.js`             |
-| 单页问题数                    | 4                                | `src/renderer/app.js`（`ISSUE_PAGE`） |
+| 量                       | 值                                                                    | 位置                              |
+| ------------------------ | --------------------------------------------------------------------- | --------------------------------- |
+| 画布初始格宽 / 缩放范围  | 初始 23–46 px，窗口宽度小于 700 px 时上限 30 px。缩放范围 0.02–110 px | `src/renderer/studio/viewport.js` |
+| 顶部标尺 / 左侧 Z 轴宽度 | 26 px / 34 px                                                         | `src/renderer/studio/viewport.js` |
+| 局部预览阈值（无自绘线） | 1,800 音                                                              | `src/renderer/studio/session.js`  |
+| 撤销历史上限             | 120 步                                                                | `src/renderer/studio/history.js`  |
+| 现行每类警告明细上限     | 5 条（每类汇总计数完整保留）                                          | `web/worker.ts`                   |
+| 旧版提示条数常量（未用） | 500                                                                   | `src/renderer/warningText.js`     |
+| 开发者日志上限           | 400 条                                                                | `src/renderer/devmode.js`         |
 
-## 十六、界面默认值（`state`）
+## 十六、界面默认值（`defaults`）
 
-| 字段                                | 默认值          | 位置                    |
-| ----------------------------------- | --------------- | ----------------------- |
-| 乐器模式                            | `extended`      | `src/renderer/state.js` |
-| 整曲移调（`transposeSemitones`）    | `0`             | `src/renderer/state.js` |
-| dMax                                | 14              | `src/renderer/state.js` |
-| 红石布局（`redstoneLayout`）        | `conveyor`      | `src/renderer/state.js` |
-| 超范围策略                          | `warn`          | `src/renderer/state.js` |
-| 后端                                | `redstone`      | `src/renderer/state.js` |
-| 合并方式                            | `off`           | `src/renderer/state.js` |
-| 智能选择                            | 开              | `src/renderer/state.js` |
-| 借道                                | 开，稀疏上限 50 | `src/renderer/state.js` |
-| 主轨居中 / 注释牌 / 自动接线 / 取电 | 全开            | `src/renderer/state.js` |
-| 作者名                              | `MusicboxMC`    | `src/renderer/state.js` |
-| 命令链预算                          | 65536           | `src/renderer/state.js` |
-| baseTps                             | 20              | `src/renderer/state.js` |
-| 试听使用钢琴包音色（`sound`）       | 开              | `src/renderer/state.js` |
+| 字段                                 | 默认值          | 位置                              |
+| ------------------------------------ | --------------- | --------------------------------- |
+| 乐器模式（`instrumentMode`）         | `native`        | `src/renderer/studio/settings.js` |
+| 整曲移调（`transposeSemitones`）     | `0`             | `src/renderer/studio/settings.js` |
+| dMax                                 | 14              | `src/renderer/studio/settings.js` |
+| 红石布局（`redstoneLayout`）         | `conveyor`      | `src/renderer/studio/settings.js` |
+| 超范围策略（`outOfRange`）           | `warn`          | `src/renderer/studio/settings.js` |
+| 命令方块模式（`commandPlayback`）    | 关（红石电路）  | `src/renderer/studio/settings.js` |
+| 合并方式（`merge`）                  | `auto`          | `src/renderer/studio/settings.js` |
+| 借道（`laneSharing`）                | 开，稀疏上限 50 | `src/renderer/studio/settings.js` |
+| 主轨居中 / 自动接线 / 借道取电       | 全开            | `src/renderer/studio/settings.js` |
+| 注释牌（`annotateLanes`）            | 关              | `src/renderer/studio/settings.js` |
+| 作者名（`author`）                   | `MusicboxMC`    | `src/renderer/studio/settings.js` |
+| 命令链预算（`commandChainBudget`）   | 65536           | `src/renderer/studio/settings.js` |
+| baseTps                              | 20              | `src/renderer/studio/settings.js` |
+| 模拟钢琴资源包（`sample`）           | 关              | `src/renderer/studio/settings.js` |
+| 钢琴试听自动跟随（`sampleAutoSync`） | 开              | `src/renderer/studio/settings.js` |
 
 ## 十七、实机复核与可调参数
 

@@ -2,15 +2,22 @@ import { $, clamp, on, toast } from './ui.js';
 import { defaults } from './settings.js';
 import { studio } from './session.js';
 import { pause } from './playback.js';
-import { INSTRUMENT_KEYS, INST_META, textureDataUrls } from './palette.js';
+import { INSTRUMENT_KEYS, INST_META, instrumentName, textureDataUrls } from './palette.js';
 import { GenerationJob } from './platform.js';
-import { ding, initAudio } from './audio.js';
+import { initAudio, startNoteSequence } from './audio.js';
 import { saveResult } from './files.js';
 import { initModel } from './circuit.js';
 import { manualEditNotice } from './edits.js';
+import {
+  classifySoloTrack,
+  copyLightSettings,
+  hasLayoutSettingChanges,
+  LIGHT_MIX_FIELDS,
+  MIX_FIELDS,
+  resolveSoloAudition,
+  resolveSyncedSample,
+} from './studioLogic.js';
 const mixer = $('mixer');
-
-const MIX_FIELDS = Object.keys(defaults()).filter((k) => !['custom', 'excludeTracks', 'preset'].includes(k));
 
 function mixTab(isPrefs) {
   $('trackPane').hidden = isPrefs;
@@ -24,14 +31,11 @@ function mixTab(isPrefs) {
 function stopMixAudio() {
   studio.soloJob?.terminate();
   studio.soloJob = null;
-  if (studio.mixBus) {
-    studio.mixBus.disconnect();
-    studio.mixBus = null;
-  }
-  clearInterval(studio.mixTimer);
-  studio.mixTimer = null;
+  studio.mixPlayer?.stop();
+  studio.mixPlayer = null;
   if (studio.mixButton) {
-    studio.mixButton.textContent = studio.mixButton === $('previewMix') ? '▶ 试听' : '▶';
+    studio.mixButton.textContent =
+      studio.mixButton === $('previewMix') ? '▶ 试听' : studio.mixButton.dataset.idleLabel || '▶';
     studio.mixButton = null;
   }
   studio.previewPack = undefined;
@@ -44,9 +48,29 @@ function clearDraftJobs() {
   stopMixAudio();
 }
 
-function openMix(isPrefs) {
+function focusMixControl(focusId) {
+  if (!focusId) return;
+  const el = $(focusId);
+  if (!el) return;
+  let parent = el.parentElement;
+  while (parent && parent !== mixer) {
+    if (parent.tagName === 'DETAILS') parent.open = true;
+    parent = parent.parentElement;
+  }
+  const row = el.closest('.prefRow, .mixItem') || el;
+  requestAnimationFrame(() => {
+    row.scrollIntoView({ block: 'center', behavior: 'instant' });
+    if (!el.disabled) el.focus({ preventScroll: true });
+    row.classList.remove('focusFlash');
+    void row.offsetWidth;
+    row.classList.add('focusFlash');
+    setTimeout(() => row.classList.remove('focusFlash'), 1800);
+  });
+}
+
+function openMix(isPrefs, focusId = null) {
   if (studio.sketch) return;
-  if (!studio.model || studio.saving || studio.pending) return;
+  if (!studio.model || studio.saving || studio.pending || studio.reflow) return;
   pause();
   clearDraftJobs();
   studio.draft = structuredClone(studio.model.cfg);
@@ -54,8 +78,9 @@ function openMix(isPrefs) {
   fillMixFields();
   buildMixRows();
   mixTab(isPrefs);
-  showMixResult(studio.model);
+  showMixResult(studio.model, false);
   mixer.showModal();
+  if (focusId) focusMixControl(focusId);
 }
 
 function fillMixFields() {
@@ -76,6 +101,19 @@ function updateMixVisibility() {
     : '各入口需自行供电，画布仅支持音乐试听。';
   $('laneShareSparseBelow').disabled = !studio.draft.laneSharing;
   $('leadTrackIndex').disabled = studio.draft.commandPlayback || !studio.draft.centerLead;
+  const tpsNote = $('tpsWarning');
+  if (tpsNote) {
+    const tps = Number(studio.draft.baseTps) || 20;
+    tpsNote.hidden = tps === 20;
+    if (tps !== 20) {
+      tpsNote.textContent =
+        '非默认 TPS（' +
+        tps +
+        '）需要游戏支持调速并具备权限（如执行 /tick rate ' +
+        tps +
+        '），否则播放速度会偏离原曲。';
+    }
+  }
 }
 
 function updateLeadOptions() {
@@ -152,11 +190,15 @@ function buildMixRows() {
       scheduleMix();
     };
     sel.onchange = () => {
+      const prevVoice = studio.draft.custom[t.i] || '';
       if (sel.value) studio.draft.custom[t.i] = sel.value;
       else delete studio.draft.custom[t.i];
       if (sel.value === 'piano') {
+        studio.draft.sampleAutoSync = true;
         studio.draft.sample = true;
         $('sample').checked = true;
+      } else if (prevVoice === 'piano') {
+        studio.draft.sampleAutoSync = true;
       }
       thumb.src = thumbForVoice(sel.value || 'harp');
       scheduleMix();
@@ -171,8 +213,17 @@ function setMixStatus(msg, bad = false) {
   $('applyMix').disabled = $('previewMix').disabled = !studio.previewData;
 }
 
-function showMixResult(d) {
+function showMixResult(d, fromCalc = false) {
   studio.previewData = d;
+  if (fromCalc) {
+    const nextSample = resolveSyncedSample(studio.draft.sample, d.pack, studio.draft.sampleAutoSync);
+    if (nextSample !== studio.draft.sample) {
+      studio.draft.sample = nextSample;
+      $('sample').checked = nextSample;
+      if (studio.mixButton) studio.previewPack = nextSample;
+    }
+  }
+  if (d.cfg && d !== studio.model) copyLightSettings(d.cfg, studio.draft);
   const s = d.size;
   const lines = [
     [s.x, s.y, s.z].join(' × ') +
@@ -194,11 +245,7 @@ function showMixResult(d) {
     const effective = studio.draft.custom[t.i] || v?.effective || 'harp';
     const sel = row.querySelector('select');
     const autoVoice = studio.draft.custom[t.i] ? null : v?.effective;
-    sel.options[0].textContent =
-      '自动' +
-      (autoVoice
-        ? ' · ' + (INST_META[autoVoice]?.name || { piano: '钢琴', drums: '鼓组' }[autoVoice] || autoVoice)
-        : '');
+    sel.options[0].textContent = '自动' + (autoVoice ? ' · ' + instrumentName(autoVoice) : '');
     const thumb = row.querySelector('.blockThumb');
     thumb.src = thumbForVoice(effective);
 
@@ -208,6 +255,19 @@ function showMixResult(d) {
     if (v?.octaveOffset) parts.push((v.octaveOffset > 0 ? '+' : '') + v.octaveOffset + ' 八度');
     small.textContent = parts.join(' · ');
     small.classList.toggle('hasWarn', Boolean(v?.outsideNotes));
+
+    const soloBtn = row.querySelector('button');
+    if (soloBtn) {
+      const mergedLive =
+        d === studio.model &&
+        !hasLayoutSettingChanges(studio.model.cfg, studio.draft) &&
+        classifySoloTrack(studio.model, t.i).kind === 'merged';
+      soloBtn.classList.toggle('origSolo', mergedLive);
+      soloBtn.dataset.idleLabel = mergedLive ? '▶ 原轨试听' : '▶';
+      soloBtn.title = mergedLive ? '该轨已与其他轨合并，按原 MIDI 试听' : '单轨试听';
+      soloBtn.setAttribute('aria-label', (mergedLive ? '原轨试听 ' : '试听 ') + t.name);
+      if (studio.mixButton !== soloBtn) soloBtn.textContent = soloBtn.dataset.idleLabel;
+    }
   }
 }
 
@@ -247,11 +307,15 @@ function scheduleMix(keepPreset = false) {
       return setMixStatus('请填写 ' + el.min + ' 到 ' + el.max + ' 的整数', true);
     }
   }
+  if (studio.model && !hasLayoutSettingChanges(studio.model.cfg, studio.draft)) {
+    showMixResult(studio.model, false);
+    return;
+  }
   setMixStatus('正在计算投影…');
   studio.recalcTimer = setTimeout(() => {
     calculateMix(studio.draft, false, (d) => {
       if (d.error || !d.notes?.length) return setMixStatus(d.error || '当前设置没有可播放的音符', true);
-      showMixResult(d);
+      showMixResult(d, true);
     });
   }, 200);
 }
@@ -286,29 +350,36 @@ function listenMix(btn, trackId) {
   if (same) return;
   initAudio();
   studio.mixButton = btn;
-  btn.textContent = '■';
+  btn.textContent = btn === $('previewMix') ? '■' : btn.classList.contains('origSolo') ? '■ 原轨试听' : '■';
   studio.previewPack = studio.draft.sample;
 
   const run = (d) => {
+    if (studio.mixButton !== btn) return;
     if (!d?.notes?.length) {
       stopMixAudio();
       return setMixStatus(d?.error || '没有可试听的音符', true);
     }
-    const notes = d.notes;
-    studio.mixBus = studio.ctx.createGain();
-    studio.mixBus.connect(studio.gain);
-    const startAt = studio.ctx.currentTime + 0.05 - notes[0].t / 20;
-    let i = 0;
-    studio.mixTimer = setInterval(() => {
-      while (i < notes.length && startAt + notes[i].t / 20 < studio.ctx.currentTime + 0.12) {
-        const n = notes[i++];
-        ding(n, Math.max(studio.ctx.currentTime, startAt + n.t / 20), studio.mixBus);
-      }
-      if (i === notes.length && studio.ctx.currentTime > startAt + notes[i - 1].t / 20 + 0.9) stopMixAudio();
-    }, 30);
+    studio.mixPlayer = startNoteSequence(d.notes, {
+      tps: d.cfg.baseTps,
+      leadIn: 0.05,
+      tail: 0.9,
+      onEnd: stopMixAudio,
+    });
   };
 
-  if (trackId == null) return run(studio.previewData);
+  if (trackId == null) {
+    const useLive =
+      studio.previewData === studio.model && !hasLayoutSettingChanges(studio.model.cfg, studio.draft);
+    return run(useLive ? { notes: studio.events, cfg: studio.model.cfg } : studio.previewData);
+  }
+  const plan = resolveSoloAudition(studio.model, studio.draft, studio.previewData, studio.events, trackId);
+  if (plan.mode === 'notes') {
+    if (!plan.notes.length) {
+      stopMixAudio();
+      return setMixStatus('该音轨当前没有可试听的音符', true);
+    }
+    return run({ notes: plan.notes, cfg: { baseTps: plan.tps } });
+  }
   const chosen = studio.previewData?.voices?.find((v) => v.trackIndex === trackId)?.effective;
   const custom = { ...studio.draft.custom };
   if (chosen && chosen !== 'drums') custom[trackId] = chosen;
@@ -326,13 +397,13 @@ function listenMix(btn, trackId) {
 
 const HELP_TEXT = {
   instrumentMode: '原版乐器无需资源包；扩展钢琴会借用其他乐器音域，需搭配钢琴资源包。',
-  sample: '仅影响网页试听音色，不影响导出的方块。',
+  sample: '试听时模拟启用钢琴资源包的效果，不会改动导出的方块。',
   autoWire: '将独立主线连接到同一个启动按钮并同步延迟。',
   laneSharing: '让音符较少的轨道共用线路以减小宽度。',
   laneRide: '从相邻主线的红石粉取电以减少方块数。',
   dMax: '单列横向分支的最大延伸格数（上限 14）。',
   outOfRange: '单个原版音符盒只有 25 档音高，超出时按所选方式处理。',
-  baseTps: '游戏默认每秒 20 刻，数值越大电路越长。',
+  baseTps: '游戏默认每秒 20 刻；改为非默认值后，需在游戏内调整运行速度。',
   commandChainBudget: '每刻允许执行的命令链步数上限。',
 };
 
@@ -342,8 +413,14 @@ export function bindMixer() {
   on('mixTop', () => openMix(false));
   on('tabTracks', () => mixTab(false));
   on('tabPrefs', () => mixTab(true));
-  on('cancelMix', () => mixer.close());
-  on('dismiss', () => mixer.close());
+  on('cancelMix', () => {
+    clearDraftJobs();
+    mixer.close();
+  });
+  on('dismiss', () => {
+    clearDraftJobs();
+    mixer.close();
+  });
   mixer.onclose = () => {
     clearDraftJobs();
     studio.previewData = null;
@@ -361,9 +438,22 @@ export function bindMixer() {
             : k === 'commandPlayback'
               ? el.value === 'true'
               : el.value;
+      if (LIGHT_MIX_FIELDS.has(k)) {
+        if (k === 'sample') {
+          studio.draft.sampleAutoSync = false;
+          if (studio.mixButton) studio.previewPack = studio.draft.sample;
+        }
+        if (studio.previewData?.cfg && studio.previewData !== studio.model) {
+          copyLightSettings(studio.previewData.cfg, studio.draft);
+        }
+        return;
+      }
       if (k === 'instrumentMode') {
-        studio.draft.sample = el.value === 'extended';
-        $('sample').checked = studio.draft.sample;
+        studio.draft.sampleAutoSync = true;
+        if (el.value === 'extended' || el.value === 'native') {
+          studio.draft.sample = el.value === 'extended';
+          $('sample').checked = studio.draft.sample;
+        }
       }
       scheduleMix();
     };
@@ -395,6 +485,7 @@ export function bindMixer() {
     scheduleMix();
   });
   on('clearVoices', () => {
+    studio.draft.sampleAutoSync = true;
     studio.draft.custom = {};
     studio.draft.instrumentMode = 'native';
     studio.draft.sample = false;
@@ -412,6 +503,13 @@ export function bindMixer() {
   on('previewMix', () => listenMix($('previewMix')));
   on('applyMix', () => {
     if (!studio.previewData) return;
+    const layoutChanged = hasLayoutSettingChanges(studio.model.cfg, studio.draft);
+    if (!layoutChanged) {
+      stopMixAudio();
+      if (copyLightSettings(studio.model.cfg, studio.draft)) toast('已更新设置');
+      mixer.close();
+      return;
+    }
     if (studio.previewData === studio.model) {
       mixer.close();
       return;
@@ -427,6 +525,7 @@ export function bindMixer() {
     studio.worker = studio.mixJob;
     studio.mixJob = null;
     if (studio.worker) studio.worker.onmessage = saveResult;
+    copyLightSettings(studio.previewData.cfg, studio.draft);
     studio.model = studio.previewData;
     studio.layout = studio.model.cfg.redstoneLayout;
     mixer.close();

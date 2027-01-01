@@ -5,8 +5,7 @@ obvious from the code.
 
 ## Getting set up
 
-You need **Node.js 26 or newer**. There is no build step for the renderer and no
-bundler anywhere, so `npm ci` and `npm test` are all it takes to get going.
+Use **Node.js 26 or newer** and npm. The desktop renderer loads plain ES modules. Vite bundles the two workers and the standalone browser app.
 
 ```bash
 git clone https://github.com/xingtuan416/MusicboxMC.git
@@ -31,46 +30,30 @@ npm run dist:dir   # unpacked directory only, much faster
 
 ## Before you open a pull request
 
-Run the same checks CI runs:
+Run the shared checks from the repository root.
 
 ```bash
 npm run check
 ```
 
-That runs `format:check`, `lint`, `typecheck`, `test` and `build` in order. To
-run one of them on its own, use `npm run format:check`, `npm run lint`,
-`npm run typecheck`, `npm test` or `npm run build`. The independent Java writer
-check is `npm run verify:litematic`; CI installs a JDK for it.
+This runs `format:check`, `lint`, `typecheck`, `npm test` and the desktop build. TypeScript 7 is installed under the `typescript7` alias. Use the npm scripts for compilation and type checking.
+
+The Linux CI job also runs `npm run build:web`, `npm run resourcepack:check` and `npm run verify:litematic`. The last command uses JDK 21 to read three generated schematics independently. The ordinary test suite runs without Java. Windows CI builds an unpacked app on pull requests and pushes to `main`, and release packages on tags and manual runs.
 
 ### Checking the interface
 
-`npm test` covers the core, not the window. Three scripts drive the real thing instead:
+Some Vitest suites launch Edge or Chromium when available. To exercise the full interface locally, run `npm run build` first, then use these checks.
 
-- `npm run verify:ui` walks all eight steps against a result from the actual generator, and
-  fails on a missing element, a statistic left blank, horizontal overflow, a control that
-  does nothing, a scroll hint that shows when it should not, a custom scrollbar suppressed
-  by a standard property, and any uncaught error. Screenshots land in `out/ui-shots/`.
-- `npm run verify:about` launches the application and checks what the About section
-  reports, including the version it reads from the manifest and whether the title-bar icon
-  actually decoded.
-- `npm run smoke -- song.mid` drives the built application through the real preload bridge
-  and the real IPC handlers: it analyzes a song, generates a schematic, and checks that the
-  file on disk is the size the result claims. It is the only one of the three that proves
-  the main process works rather than that the interface renders. It needs Electron but no
-  browser, so it runs anywhere the application does.
+- `npm run verify:ui` exercises the Studio demo, mixer, editor, export and small-screen layouts. It writes screenshots to `out/ui-shots/`.
+- `npm run verify:about` launches Electron and checks the version, title bar, settings and keyboard shortcuts.
+- `npm run smoke` drives the Electron preload bridge, file dialogs, generation, project rescue and close prompts. Pass `-- path/to/song.mid` to use a specific MIDI file.
+- `npm run verify:web` builds the standalone page and verifies offline playback, touch controls, project reopening and downloads. It uses a JDK and saves results to `out/web-check/`.
 
-`verify:ui` and `verify:about` need `playwright-core` plus a system Chromium channel.
-`smoke` also uses `playwright-core`, but it launches the built Electron application and
-needs a prior `npm run build`; it does not use a browser channel. The split is deliberate:
-the project takes no dependency it cannot justify, and adding a browser only for the
-author's machine would be worse than stating the requirement here.
+The UI and web checks use Edge by default. Set `MUSICBOXMC_BROWSER` to another installed Playwright Chromium channel if needed. The About and smoke checks use Electron. Leave interface changes uncommitted until the user has tried them.
 
-CI runs the core checks on Linux, the independent Java reader, and a Windows job that
-also builds the unpacked application. The UI scripts remain local because they need a
-real desktop session.
+### Local build outputs
 
-`npm run format` applies Prettier. Everything is already formatted, so it should
-be a no-op unless you added something.
+`dist/` contains the desktop build and `release/` contains Windows packages. Regenerate them with `npm run build` and `npm run dist:dir` or `npm run dist`. In `out/`, `web/index.html` and `MusicboxMC-web-source.tar.gz` come from `npm run build:web`. Inspect `out/` before cleanup because it can also contain local scores, projects, prototypes and release archives. Keep all three output directories out of commits.
 
 ## How the code is organised
 

@@ -30,6 +30,7 @@ import {
 } from './drag.js';
 import { cycleRepeater, repeaterMeta } from './repeaters.js';
 import { beginWireDrag, cancelWireDrag, endWireDrag, leaveWire, moveWireDrag, setWire } from './wire.js';
+import { customWireAt } from './wirePlan.js';
 
 function setEraser() {
   if (
@@ -79,6 +80,9 @@ function showContext(d, e) {
   const menu = $('canvasMenu');
   $('menuPaste').disabled = !studio.clipboardNotes.length;
   $('menuAll').disabled = !studio.events.length;
+  const cw = d.b ? customWireAt(d.b.col.x, d.b.col.z, studio.customWires) : null;
+  const delWireItem = $('menuDeleteWire');
+  if (delWireItem) delWireItem.hidden = !cw;
   menu.showPopover();
   menu.style.left = clamp(e.clientX, 6, innerWidth - menu.offsetWidth - 6) + 'px';
   menu.style.top = clamp(e.clientY, 6, innerHeight - menu.offsetHeight - 6) + 'px';
@@ -254,6 +258,32 @@ export function bindInput() {
       request();
       return;
     }
+    if (studio.wire && !studio.spacePan && !studio.hand) {
+      canvas.classList.remove('moveReady');
+      canvas.classList.toggle('aim', Boolean(b && (b.type === 'gold_block' || b.type === 'redstone_wire')));
+      if (b) {
+        const wireStart =
+          b.type === 'gold_block'
+            ? '　可从此拖动拉出新红石线'
+            : b.type === 'redstone_wire'
+              ? '　可从此分支拉出新红石线'
+              : b.type === 'stone_button'
+                ? '　请从右侧金块起笔'
+                : '　已有方块（需留出 1 格空隙）';
+        $('tip').textContent =
+          (BLOCK_NAMES[b.type] || b.type) +
+          wireStart +
+          '　' +
+          [studio.hover.x, b.y, studio.hover.z].join(', ');
+        $('tip').hidden = false;
+        $('tip').style.left = clamp(e.offsetX + 14, 8, Math.max(8, studio.W - 260)) + 'px';
+        $('tip').style.top = clamp(e.offsetY + 16, RULER_H + 6, studio.H - 36) + 'px';
+      } else {
+        $('tip').hidden = true;
+      }
+      request();
+      return;
+    }
     const canDragHover =
       !studio.hand &&
       !studio.spacePan &&
@@ -266,6 +296,7 @@ export function bindInput() {
     canvas.classList.toggle('aim', Boolean(b && !canDragHover));
     $('tip').hidden = !b;
     if (b) {
+      const cw = customWireAt(studio.hover.x, studio.hover.z, studio.customWires);
       $('tip').textContent =
         (BLOCK_NAMES[b.type] || b.type) +
         (b.type === 'note_block'
@@ -273,20 +304,23 @@ export function bindInput() {
             pitchName(studio.hover.note) +
             (canDragHover
               ? studio.multi.has(studio.hover.note.uid)
-                ? '　拖动移动 / 右键编辑'
-                : '　拖动移动 / 双击调音'
+                ? '　拖动移动 / Alt 复制 / 右键编辑'
+                : '　拖动移动 / Alt 复制 / 双击调音'
               : studio.multi.has(studio.hover.note.uid)
                 ? '　右键编辑选区'
-                : '　双击调音')
+                : '　选中可拖动 / 双击或右键调音')
           : b.type === 'repeater'
             ? ' · ' +
               b.p.delay +
               ' 档' +
-              (repeaterMeta(b)?.protectedReason ? '（同步保护）' : '　右键切档 / 双击选档')
-            : '') +
+              (repeaterMeta(b)?.protectedReason ? '（同步保护）' : '　右键切档 / 双击选档') +
+              (cw ? ' · 自绘线路' : '')
+            : cw
+              ? '　自绘线路（点击可删除）'
+              : '') +
         '　' +
         [studio.hover.x, b.y, studio.hover.z].join(', ');
-      $('tip').style.left = clamp(e.offsetX + 14, 8, studio.W - 260) + 'px';
+      $('tip').style.left = clamp(e.offsetX + 14, 8, Math.max(8, studio.W - 260)) + 'px';
       $('tip').style.top = clamp(e.offsetY + 16, RULER_H + 6, studio.H - 36) + 'px';
     }
     request();

@@ -1,25 +1,9 @@
 import { defaults } from './settings.js';
 import { maxNotes, maxTick } from './edits.js';
+import { INSTRUMENT_KEYS } from './samples.js';
 
 export const projectLimit = 80 * 1024 * 1024;
-const allowed = new Set([
-  'harp',
-  'bass',
-  'basedrum',
-  'snare',
-  'hat',
-  'guitar',
-  'flute',
-  'bell',
-  'chime',
-  'xylophone',
-  'iron_xylophone',
-  'cow_bell',
-  'didgeridoo',
-  'bit',
-  'banjo',
-  'pling',
-]);
+const allowed = new Set(INSTRUMENT_KEYS);
 const choices = {
   instrumentMode: ['native', 'auto', 'extended'],
   merge: ['auto', 'same', 'force', 'off'],
@@ -41,9 +25,11 @@ function requireValid(ok) {
 
 const int = (n, a, b) => Number.isSafeInteger(n) && n >= a && n <= b;
 const object = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
-export function readSettings(raw) {
+function readSettings(raw) {
   requireValid(object(raw));
   const settings = defaults();
+  // Legacy projects stored only the final switch value. Preserve any explicit choice.
+  if (Object.hasOwn(raw, 'sample') && !Object.hasOwn(raw, 'sampleAutoSync')) settings.sampleAutoSync = false;
   for (const [key, value] of Object.entries(raw)) {
     if (!Object.hasOwn(settings, key) && key !== 'leadTrackIndex') continue;
     if (Object.hasOwn(choices, key)) requireValid(choices[key].includes(value));

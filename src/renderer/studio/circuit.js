@@ -5,13 +5,12 @@ import { studio } from './session.js';
 import { finishIndex, historyUI, indexNote, resetBatch, restoreView } from './history.js';
 import { pause } from './playback.js';
 import { hidePop, projectInfo } from './inspect.js';
-import { $, clamp, keyOf, stamp } from './ui.js';
+import { $, keyOf, stamp } from './ui.js';
 import { INSTRUMENT_KEYS, INST_META } from './palette.js';
 import { buildJourney } from './follow.js';
-import { updateReportsUI } from './review.js';
 import { beginSim } from './signals.js';
 import { renderTime } from './timeline.js';
-import { refreshLite, simpleMode } from './playerView.js';
+import { rebuildRailBins, refreshLite, simpleMode } from './playerView.js';
 import { home, setHand, setMode } from './viewport.js';
 import { syncSketch } from './sketch.js';
 import { disableQuick } from './files.js';
@@ -61,7 +60,6 @@ function initModel(transaction = null, restored = null, cached = null) {
     }
   }
   const indexTransaction = restored ? { score: restored.positions } : transaction;
-  studio.duration = Math.max(0.5, (studio.model.ticks || 20) / 20 + 1.0);
 
   if (cached) {
     studio.trail = cached.trail;
@@ -98,8 +96,9 @@ function initModel(transaction = null, restored = null, cached = null) {
 
   if (!studio.model.cfg.commandPlayback) {
     studio.events.forEach((n, i) => {
-      n.id = i;
-      indexNote(n, i, indexTransaction);
+      // The retained encoder indexes its original blocks, even after a playback re-sort.
+      if (!cached) n.id = i;
+      indexNote(n, n.id, indexTransaction);
       if (cached) return;
       const col = studio.columns.get(keyOf(n.x, n.z));
       if (col) {
@@ -137,14 +136,7 @@ function initModel(transaction = null, restored = null, cached = null) {
   if (!studio.model.cfg.commandPlayback) finishIndex(indexTransaction);
   if (cached) studio.journey = cached.journey;
   else buildJourney();
-  const binCount = 64;
-  studio.railBins = Array.from({ length: binCount }, () => ({ count: 0, color: '#c47d43' }));
-  for (const n of studio.events) {
-    const bi = clamp(Math.floor((n.t / 20 / studio.duration) * binCount), 0, binCount - 1);
-    const b = studio.railBins[bi];
-    b.count++;
-    b.color = INST_META[n.key]?.color || b.color;
-  }
+  rebuildRailBins(true);
 
   $('title').textContent = studio.file.name;
   $('stats').textContent =
@@ -158,11 +150,9 @@ function initModel(transaction = null, restored = null, cached = null) {
   $('duration').textContent = '/ ' + stamp(studio.duration);
   $('state').textContent = '● 电路就绪';
   $('play').disabled = false;
-  $('export').disabled = false;
 
   setupMode();
   beginSim(cached?.log);
-  updateReportsUI();
 
   if (studio.model.cfg.commandPlayback) {
     renderTime();
@@ -191,7 +181,7 @@ function setupMode() {
     (studio.model.sources.length - studio.model.cfg.excludeTracks.length) +
     ' 轨';
   $('launchMode').textContent = studio.model.button ? '单按钮' : '独立入口';
-  $('jumpStart').hidden = $('start').hidden = !studio.model.button;
+  $('start').hidden = !studio.model.button;
   $('layout').value = studio.model.cfg.redstoneLayout;
   disableQuick(false);
 }

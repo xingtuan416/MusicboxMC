@@ -138,7 +138,7 @@ function previewRuler(x, near) {
   studio.onHandle = near;
   studio.rulerHoverX = clamp(x, LEFT_AXIS_W, studio.W);
   const world = (studio.rulerHoverX - studio.ox) / studio.scale;
-  showRulerTip(studio.rulerHoverX, Math.floor(world), projectAxis(world, 1) / 20);
+  showRulerTip(studio.rulerHoverX, Math.floor(world), projectAxis(world, 1) / studio.tps);
   request();
 }
 
@@ -147,7 +147,7 @@ function dragRuler(e) {
   const x = clamp(e.offsetX - d.offset, LEFT_AXIS_W, studio.W);
   if (!d.moved && Math.abs(e.offsetX - d.pressX) >= 2) d.moved = true;
   if (!d.near || d.moved) {
-    studio.clock = projectAxis((x - studio.ox) / studio.scale, 1) / 20;
+    studio.clock = projectAxis((x - studio.ox) / studio.scale, 1) / studio.tps;
     studio.started = studio.clock > 0;
     studio.waiting = false;
     studio.rulerDirty = true;
@@ -175,10 +175,13 @@ function renderTime() {
     p.font = '12px Consolas';
     for (let i = 0; i < studio.duration; i += stepSec) {
       const gx = (i / studio.duration) * w;
-      p.fillStyle = '#696b67';
-      p.fillText(stamp(i).slice(0, 5), gx + 2, 13);
+      const label = stamp(i).slice(0, 5);
       p.fillStyle = '#d9dad5';
       p.fillRect(gx, 20, 1, h - 20);
+      if (gx + p.measureText(label).width + 4 <= w) {
+        p.fillStyle = '#696b67';
+        p.fillText(label, gx + 2, 13);
+      }
     }
     const laneColors = ['#9a6925', '#418066', '#bd593f', '#778644'];
     const lanes = Math.max(1, Math.min(12, studio.model.lanes.length || 1));
@@ -187,9 +190,9 @@ function renderTime() {
       const li = (n.lane || 0) % lanes;
       p.fillStyle = laneColors[(n.lane || 0) % 4];
       p.fillRect(
-        (n.t / 20 / studio.duration) * w,
+        (n.t / studio.tps / studio.duration) * w,
         21 + li * rh + rh * (1 - n.n / 24) * 0.5,
-        clamp((0.1 * w) / studio.duration, 2, 11),
+        clamp(((2 / studio.tps) * w) / studio.duration, 2, 11),
         Math.max(1, rh * 0.38),
       );
     }

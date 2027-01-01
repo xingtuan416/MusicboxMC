@@ -67,6 +67,12 @@ import type {
 
 const DEFAULT_PRESETS = [1.0, 0.75, 0.5, 1.5, 2.0];
 
+function resolveAuthor(override?: string, fallback?: string): string {
+  const raw = override !== undefined ? override : fallback;
+  const trimmed = typeof raw === 'string' ? raw.trim() : '';
+  return trimmed ? trimmed.slice(0, 100) : 'MusicboxMC';
+}
+
 /** The five-slot piano palette; fixed instruments get their own base blocks. */
 const PALETTE_REGIONS: RegionTable = DEFAULT_REGIONS;
 
@@ -177,7 +183,7 @@ function summarizeAssignments(
 
 export interface PreparedSong {
   result: GenerateResult;
-  encode?: (name?: string) => Uint8Array<ArrayBuffer>;
+  encode?: (name?: string, author?: string, tickCount?: number) => Uint8Array<ArrayBuffer>;
   /** Worker-local editing surface. These exact regions back the deferred encoder. */
   circuit?: {
     tracks: LayoutResult['tracks'];
@@ -226,10 +232,10 @@ function prepareCommands(
     progress?.('preview');
     const name = song.name || base.file;
     assertNbtStringLength(name);
-    const encode = () =>
+    const encode = (editedName?: string, editedAuthor?: string) =>
       serializeLitematic([region], {
-        name,
-        author: options.author ?? 'MusicboxMC',
+        name: editedName ?? name,
+        author: resolveAuthor(editedAuthor, options.author),
         description: `MusicboxMC command playback / ${compiled.info.playedNotes} notes / ${compiled.totalTicks} game ticks`,
         dataVersion: MC_1_20_4_DATA_VERSION,
         version: LITEMATIC_VERSION_1_20_4,
@@ -1156,11 +1162,11 @@ export function prepareSong(
     const circuit = editable
       ? { tracks: result.tracks, regions: toRegionData(slices), startWiringKeys }
       : undefined;
-    const encode = (editedName?: string) =>
+    const encode = (editedName?: string, editedAuthor?: string, editedTicks?: number) =>
       serializeLitematic(circuit?.regions ?? toRegionData(slices), {
         name: editedName ?? name,
-        author: options.author ?? 'MusicboxMC',
-        description: `MusicboxMC — ${result.tracks.length} 轨 / ${totalTicks} ticks`,
+        author: resolveAuthor(editedAuthor, options.author),
+        description: `MusicboxMC — ${result.tracks.length} 轨 / ${editedTicks ?? totalTicks} ticks`,
         dataVersion: MC_1_20_4_DATA_VERSION,
         version: LITEMATIC_VERSION_1_20_4,
       });

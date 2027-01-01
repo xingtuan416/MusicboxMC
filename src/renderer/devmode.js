@@ -63,6 +63,8 @@ export function wrapApi(source) {
       typeof value !== 'function' ||
       name === 'onLog' ||
       name === 'onGenerationProgress' ||
+      name === 'onCloseRequest' ||
+      name === 'replyClose' ||
       name === 'pathForFile'
     ) {
       wrapped[name] = value;
@@ -237,7 +239,6 @@ export function setDevMode(on, options = {}) {
   else if (open) render();
   devLog('mode', { enabled: on });
   syncTabs();
-  // The step-4 readout is dev-only; it needs to measure as soon as the mode flips.
   window.dispatchEvent(new CustomEvent('devmode:changed', { detail: { enabled: on } }));
 }
 

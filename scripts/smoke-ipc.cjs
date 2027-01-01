@@ -1,4 +1,6 @@
 const { _electron } = require('playwright-core');
+const { verifySamples } = require('./verify-samples.cjs');
+const { checkFreshDist } = require('./fresh-dist.cjs');
 const { Midi } = require('@tonejs/midi');
 const {
   copyFileSync,
@@ -28,7 +30,20 @@ const { join, resolve } = require('node:path');
  *
  *   node scripts/smoke-ipc.cjs [song.mid]
  */
-(async () => {
+function resolveSmokeLaunch(env, projectRoot = resolve(__dirname, '..')) {
+  const executable = env.MUSICBOXMC_SMOKE_EXE;
+  if (executable) {
+    const resolvedExe = resolve(executable);
+    if (!existsSync(resolvedExe)) {
+      throw new Error(`指定的成品可执行文件不存在：${resolvedExe}`);
+    }
+    return { executablePath: resolvedExe, env };
+  }
+  checkFreshDist(projectRoot);
+  return { args: [join(projectRoot, 'dist', 'src', 'main', 'index.js')], env };
+}
+
+async function runSmoke() {
   const song = process.argv[2] ? resolve(process.argv[2]) : resolve('test/fixtures/delayed-tempo.mid');
   if (!existsSync(song)) throw new Error('no such MIDI: ' + song);
 
@@ -50,13 +65,11 @@ const { join, resolve } = require('node:path');
   // would otherwise exit immediately when a developer already has the window open.
   const profile = join(work, 'profile');
   env.MUSICBOXMC_USER_DATA = profile;
+  env.MUSICBOXMC_CLOSE_TIMEOUT_MS = '350';
 
   const executable = env.MUSICBOXMC_SMOKE_EXE;
-  const app = await _electron.launch(
-    executable
-      ? { executablePath: resolve(executable), env }
-      : { args: [resolve('dist/src/main/index.js')], env },
-  );
+  const launchOpts = resolveSmokeLaunch(env);
+  const app = await _electron.launch(launchOpts);
   try {
     const usedProfile = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'));
     check(usedProfile === profile, 'runs on the profile the script asked for: ' + usedProfile);
@@ -88,18 +101,8 @@ const { join, resolve } = require('node:path');
       return Object.keys(api).sort();
     });
     check(surface.length >= 8, 'bridge exposes ' + surface.length + ' methods: ' + surface.join(', '));
-    const audioAssets = await page.evaluate(async () => {
-      const rejected = await window.musicbox.auditionSamples(['../app']);
-      const response = await fetch('./audition-piano/harp.ogg');
-      const audio = new AudioContext();
-      try {
-        const sample = await audio.decodeAudioData(await response.arrayBuffer());
-        return Object.keys(rejected).length === 0 && response.ok && sample.duration > 0;
-      } finally {
-        await audio.close();
-      }
-    });
-    check(audioAssets, 'audition decodes a built-in piano sample and rejects arbitrary sample names');
+    check(!surface.includes('auditionSamples'), 'no game-directory or download bridge for audition');
+    await verifySamples(page, () => page.reload());
 
     // 2. analyze: real parsing in the real main process.
     const analyzed = await page.evaluate((path) => window.musicbox.analyze(path), song);
@@ -341,12 +344,138 @@ const { join, resolve } = require('node:path');
     await page.evaluate(() => window.musicbox.windowControl('maximize'));
     await page.waitForTimeout(300);
 
-    // 7. The interface must not have thrown or crashed while all of that happened.
-    await page.waitForTimeout(200);
+    // 7. Desktop Studio project rescue after deleting original MIDI + sourceRevision enforcement on formal export.
+    const rescueMidi = join(work, 'rescue-song.mid');
+    const rescueProject = join(work, 'rescued.musicbox');
+    const rescueLitematic = join(work, 'rescued.litematic');
+    copyFileSync(resolve('test/fixtures/redstone-overture.mid'), rescueMidi);
+    await page.click('#return');
+    await page.setInputFiles('#file', rescueMidi);
+    await page.waitForFunction(
+      () =>
+        document.getElementById('songLabel')?.textContent === 'rescue-song' &&
+        !document.getElementById('advanced')?.hasAttribute('disabled'),
+      null,
+      { timeout: 15000 },
+    );
+    await page.click('#advanced');
+    await page.waitForSelector('#pulseInfo[data-verified="true"]', { timeout: 15000 });
+    await page.locator('#trackList .laneItem').first().click();
+    await page.click('#up');
+    await page.keyboard.press('Escape');
+    check(
+      ((await page.textContent('#dirty')) || '').includes('已改 1 音'),
+      'desktop studio records note edit before rescue test',
+    );
+
+    rmSync(rescueMidi, { force: true });
+    await app.evaluate(
+      ({ dialog }, [projTarget, litTarget]) => {
+        dialog.showSaveDialog = async (_w, opts) => {
+          const isProject = opts.filters?.[0]?.extensions?.includes('musicbox');
+          return { canceled: false, filePath: isProject ? projTarget : litTarget };
+        };
+      },
+      [rescueProject, rescueLitematic],
+    );
+    await page.click('#saveProject');
+    for (let i = 0; i < 40 && !existsSync(rescueProject); i++) await page.waitForTimeout(100);
+    const rescuedOk =
+      existsSync(rescueProject) && JSON.parse(readFileSync(rescueProject, 'utf8')).midi?.startsWith('TVRoZA');
+    check(rescuedOk, 'desktop .musicbox rescue succeeds after original MIDI is deleted on disk');
+
+    // Formal .litematic export must still enforce sourceRevision and refuse exporting stale source.
+    await page.click('#export');
+    const reviewVisible = await page.locator('#review[open]').isVisible();
+    if (reviewVisible) await page.click('#reviewSave');
+    await page.waitForFunction(
+      () => {
+        const text = document.getElementById('notice')?.textContent || '';
+        return text.includes('已变化') || text.includes('重新导入');
+      },
+      null,
+      { timeout: 8000 },
+    );
+    check(
+      !existsSync(rescueLitematic),
+      'desktop formal .litematic export still refuses deleted/changed source MIDI',
+    );
+
+    // 8. Electron close guard: slow renderer timeout asks explicitly (never force-closes),
+    // dirty close prompts once, and saved close exits cleanly with 0 extra prompts.
+    if (await page.locator('#back').isVisible()) await page.click('#back');
+    await page.locator('#trackList .laneItem').first().click();
+    await page.click('#up');
+    await page.keyboard.press('Escape');
+
+    await app.evaluate(({ dialog }) => {
+      global.__closeDialogs = [];
+      dialog.showMessageBox = async (_w, opts) => {
+        global.__closeDialogs.push({ title: opts.title, message: opts.message, buttons: opts.buttons });
+        return { response: 0, checkboxChecked: false };
+      };
+    });
+    // Simulate a stalled renderer (>350ms) during close request: main must prompt instead of force-closing.
+    await Promise.all([
+      page.evaluate(() => {
+        const until = performance.now() + 550;
+        while (performance.now() < until) {
+          /* simulate busy long-song layout thread */
+        }
+      }),
+      page.waitForTimeout(30).then(() =>
+        app.evaluate(({ BrowserWindow }) => {
+          BrowserWindow.getAllWindows()[0]?.close();
+        }),
+      ),
+    ]);
+    await page.waitForTimeout(250);
+    const timeoutCheck = await app.evaluate(({ BrowserWindow }) => ({
+      dialogs: global.__closeDialogs,
+      openWindows: BrowserWindow.getAllWindows().length,
+    }));
+    check(
+      timeoutCheck.openWindows === 1 &&
+        timeoutCheck.dialogs.length === 1 &&
+        timeoutCheck.dialogs[0].title.includes('无响应'),
+      'slow renderer close timeout shows explicit wait/force dialog instead of silently closing',
+    );
+
+    // Normal dirty close -> single native unsaved prompt; Cancel keeps window open.
+    await app.evaluate(() => {
+      global.__closeDialogs = [];
+    });
+    await page.click('[data-window="close"]');
+    await page.waitForTimeout(350);
+    const dirtyCheck = await app.evaluate(({ BrowserWindow }) => ({
+      dialogs: global.__closeDialogs,
+      openWindows: BrowserWindow.getAllWindows().length,
+    }));
+    check(
+      dirtyCheck.openWindows === 1 &&
+        dirtyCheck.dialogs.length === 1 &&
+        dirtyCheck.dialogs[0].title === '未保存的修改',
+      'dirty desktop close prompts once and Cancel keeps window open',
+    );
+
+    // 9. No uncaught renderer errors before clean exit.
+    await page.waitForTimeout(150);
     check(
       errors.length === 0,
       'no uncaught errors in the renderer' + (errors.length ? ': ' + errors[0] : ''),
     );
+
+    // Save project, then close -> exits immediately with 0 extra prompts.
+    const finalProject = join(work, 'final-saved.musicbox');
+    await app.evaluate(({ dialog }, target) => {
+      global.__closeDialogs = [];
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: target });
+    }, finalProject);
+    await page.click('#saveProject');
+    for (let i = 0; i < 40 && !existsSync(finalProject); i++) await page.waitForTimeout(100);
+    await Promise.all([page.waitForEvent('close', { timeout: 5000 }), page.click('[data-window="close"]')]);
+    const cleanDialogs = await app.evaluate(() => global.__closeDialogs.length);
+    check(cleanDialogs === 0, 'saved desktop close exits immediately with 0 extra prompts');
   } finally {
     await app.close();
     rmSync(work, { recursive: true, force: true });
@@ -354,7 +483,13 @@ const { join, resolve } = require('node:path');
 
   console.log(problems.length ? '\n' + problems.length + ' checks failed' : '\nall checks passed');
   process.exitCode = problems.length ? 1 : 0;
-})().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+}
+
+module.exports = { resolveSmokeLaunch, runSmoke };
+
+if (require.main === module) {
+  runSmoke().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

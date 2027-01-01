@@ -14,7 +14,7 @@ test ! -L "$dir"
 test ! -L "$dest"
 if [ -e "$dir" ]; then
   test -d "$dir"
-  test ! -e "$dest" || grep -Fq "MusicboxMC 网页版" "$dest"
+  test ! -e "$dest" || grep -Eq '<title>MusicboxMC( 网页版)?</title>' "$dest"
 else
   install -d -m 755 "$dir"
 fi

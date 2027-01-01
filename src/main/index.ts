@@ -9,11 +9,10 @@ import {
   shell,
   type IpcMainInvokeEvent,
 } from 'electron';
-import { basename, dirname, isAbsolute, join, resolve, parse } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { copyFileSync, existsSync, lstatSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { allowedExternalUrl } from './externalLink';
-import { getAuditionSamples } from './auditionSamples';
 import type { GenerateOptions, GenerationStage } from './types';
 import { SongTasks } from './songTasks';
 import { StudioFiles } from './studioFiles';
@@ -125,8 +124,38 @@ function serveRenderer(): void {
 }
 
 let win: BrowserWindow | null = null;
+let closeGuardReady = false;
+let closingConfirmed = false;
+let closePromptOpen = false;
+let awaitingCloseReply = false;
+let closeGuardTimer: NodeJS.Timeout | null = null;
+const CLOSE_REPLY_TIMEOUT_MS = (() => {
+  const raw = Number(process.env.MUSICBOXMC_CLOSE_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw >= 50 ? raw : 3000;
+})();
 const songTasks = new SongTasks();
 const generationJobs = new Map<number, { id?: number; controller: AbortController }>();
+
+function clearCloseGuardTimer(): void {
+  if (closeGuardTimer) {
+    clearTimeout(closeGuardTimer);
+    closeGuardTimer = null;
+  }
+}
+
+async function confirmWindowClose(target: BrowserWindow, options: Electron.MessageBoxOptions): Promise<void> {
+  try {
+    const res = await dialog.showMessageBox(target, options);
+    if (res.response === 1 && win === target && !target.isDestroyed()) {
+      closingConfirmed = true;
+      closePromptOpen = false;
+      target.close();
+      return;
+    }
+  } finally {
+    if (!closingConfirmed) closePromptOpen = false;
+  }
+}
 
 app.on('before-quit', () => songTasks.close());
 
@@ -156,11 +185,70 @@ function createWindow(): void {
   });
 
   const senderId = win.webContents.id;
+  closeGuardReady = false;
+  closingConfirmed = false;
+  closePromptOpen = false;
+  awaitingCloseReply = false;
+  clearCloseGuardTimer();
   win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.webContents.on('did-start-navigation', (_event, _url, _isInPlace, isMainFrame) => {
+    if (isMainFrame) {
+      clearCloseGuardTimer();
+      closeGuardReady = false;
+      closePromptOpen = false;
+      awaitingCloseReply = false;
+    }
+  });
+  win.webContents.on('render-process-gone', () => {
+    clearCloseGuardTimer();
+    closeGuardReady = false;
+    closePromptOpen = false;
+    awaitingCloseReply = false;
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   void win.loadURL(RENDERER_URL);
 
+  win.on('close', (event) => {
+    if (
+      closingConfirmed ||
+      !closeGuardReady ||
+      !win ||
+      win.isDestroyed() ||
+      win.webContents.isDestroyed() ||
+      win.webContents.isCrashed()
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (closePromptOpen) return;
+    closePromptOpen = true;
+    awaitingCloseReply = true;
+    const target = win;
+    closeGuardTimer = setTimeout(() => {
+      closeGuardTimer = null;
+      if (!awaitingCloseReply || win !== target || target.isDestroyed()) return;
+      awaitingCloseReply = false;
+      // Never auto-close when the renderer is busy (e.g. reflowing a long song):
+      // ask explicitly so unsaved edits cannot be silently discarded.
+      void confirmWindowClose(target, {
+        type: 'warning',
+        title: '页面正在处理或暂时无响应',
+        message: '暂时无法确认是否存在未保存的修改',
+        detail: '强行关闭可能会丢失未保存的编辑。建议先点击「继续等待」，待处理完成后再保存或关闭。',
+        buttons: ['继续等待', '强行关闭'],
+        defaultId: 0,
+        cancelId: 0,
+      });
+    }, CLOSE_REPLY_TIMEOUT_MS);
+    win.webContents.send('window:close-request');
+  });
+
   win.on('closed', () => {
+    clearCloseGuardTimer();
+    closeGuardReady = false;
+    closePromptOpen = false;
+    awaitingCloseReply = false;
+    closingConfirmed = false;
     generationJobs.get(senderId)?.controller.abort();
     win = null;
   });
@@ -192,37 +280,55 @@ function registerIpc(): void {
     savedPaths.has(path) &&
     lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
 
+  const isMainSender = (event: { sender: Electron.WebContents; senderFrame: Electron.WebFrameMain | null }) =>
+    Boolean(
+      win &&
+      !win.isDestroyed() &&
+      event.sender === win.webContents &&
+      event.senderFrame === event.sender.mainFrame &&
+      event.senderFrame?.url === RENDERER_URL,
+    );
+
+  ipcMain.on('window:guard-ready', (event) => {
+    if (isMainSender(event)) closeGuardReady = true;
+  });
+
+  ipcMain.on('window:close-reply', async (event, decision: unknown) => {
+    if (!isMainSender(event) || !awaitingCloseReply || !win || win.isDestroyed()) return;
+    awaitingCloseReply = false;
+    clearCloseGuardTimer();
+    if (decision === 'close') {
+      closingConfirmed = true;
+      closePromptOpen = false;
+      win.close();
+      return;
+    }
+    if (decision === 'ask') {
+      await confirmWindowClose(win, {
+        type: 'warning',
+        title: '未保存的修改',
+        message: '当前乐谱有未保存的修改',
+        detail: '关闭窗口会丢失未保存的编辑。你可以先取消，然后按 Ctrl+S 保存 .musicbox 工程。',
+        buttons: ['取消', '放弃修改并关闭'],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      return;
+    }
+    closePromptOpen = false;
+  });
+
   const handle = <Args extends unknown[], Result>(
     channel: string,
     listener: (event: IpcMainInvokeEvent, ...args: Args) => Result,
   ): void => {
     ipcMain.handle(channel, (event, ...args: Args) => {
-      if (
-        !win ||
-        win.isDestroyed() ||
-        event.sender !== win.webContents ||
-        event.senderFrame !== event.sender.mainFrame ||
-        event.senderFrame?.url !== RENDERER_URL
-      ) {
+      if (!isMainSender(event)) {
         throw new Error('无法验证此应用请求的来源。');
       }
       return listener(event, ...args);
     });
   };
-
-  handle('audition:samples', (_event, instruments: unknown, download: unknown) =>
-    getAuditionSamples(
-      instruments,
-      join(app.getPath('appData'), '.minecraft', 'assets'),
-      join(app.getPath('userData'), 'note-samples'),
-      process.env.MINECRAFT_HOME
-        ? join(process.env.MINECRAFT_HOME, 'assets')
-        : process.platform === 'win32'
-          ? join(parse(app.getPath('home')).root, 'minecraft', '.minecraft', 'assets')
-          : undefined,
-      download === true,
-    ),
-  );
 
   handle('dialog:choose-midi', async () => {
     if (!win || win.isDestroyed()) return null;

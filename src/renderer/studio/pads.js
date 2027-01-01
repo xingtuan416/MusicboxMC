@@ -1,12 +1,6 @@
 import { $, on } from './ui.js';
 import { ding, initAudio } from './audio.js';
-import {
-  BASE_BLOCK_CN,
-  BASE_BLOCK_KEYS,
-  INSTRUMENT_KEYS,
-  INSTRUMENT_NAMES,
-  textureDataUrls,
-} from './palette.js';
+import { INSTRUMENT_KEYS, INST_META, textureDataUrls } from './palette.js';
 import { studio } from './session.js';
 import { pause } from './playback.js';
 let activePad = 0;
@@ -19,10 +13,11 @@ function hitPad(i) {
 
 export function bindPads() {
   INSTRUMENT_KEYS.forEach((key, i) => {
+    const meta = INST_META[key];
     const b = document.createElement('button');
-    b.innerHTML = '<span>' + INSTRUMENT_NAMES[i] + '</span><small>' + BASE_BLOCK_CN[i] + '</small>';
+    b.innerHTML = '<span>' + meta.name + '</span><small>' + meta.baseName + '</small>';
     const img = new Image();
-    img.src = textureDataUrls[BASE_BLOCK_KEYS[i]];
+    img.src = textureDataUrls[meta.base];
     img.alt = '';
     b.append(img);
     b.onclick = () => hitPad(i);

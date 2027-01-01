@@ -3,9 +3,25 @@ import { clearInk } from './pencil.js';
 import { studio } from './session.js';
 import { centerOn, home, request, updateCanvasCursor } from './viewport.js';
 import { projectView } from './inspect.js';
-import { lastAt, play } from './playback.js';
+import { lastAt, pause, play } from './playback.js';
+import { stopAudition } from './selection.js';
 import { renderTime } from './timeline.js';
-import { textures } from './palette.js';
+import { INST_META, textures } from './palette.js';
+
+function rebuildRailBins(reset = false) {
+  const binCount = 64;
+  if (reset || studio.railBins.length !== binCount) {
+    studio.railBins = Array.from({ length: binCount }, () => ({ count: 0, color: '#c47d43' }));
+  } else {
+    for (const bin of studio.railBins) bin.count = 0;
+  }
+  for (const n of studio.events) {
+    const bi = clamp(Math.floor((n.t / studio.tps / studio.duration) * binCount), 0, binCount - 1);
+    const bin = studio.railBins[bi];
+    bin.count++;
+    bin.color = INST_META[n.key]?.color || bin.color;
+  }
+}
 function paintPlay(el, active) {
   if (!el) return;
   const state = active ? 'pause' : 'play';
@@ -22,6 +38,8 @@ function paintPlay(el, active) {
 function simpleMode(b) {
   clearInk(true);
   studio.lastPointer = null;
+  if (studio.awaitingAudio) pause();
+  if (b) stopAudition();
   const wasWaiting = studio.waiting;
   studio.simple = b;
   document.body.classList.toggle('quick', b);
@@ -39,7 +57,7 @@ function simpleMode(b) {
     requestAnimationFrame(() => {
       home();
       if (studio.clock > 0 && studio.events.length) {
-        const n = studio.events[Math.max(0, lastAt(studio.clock * 20))];
+        const n = studio.events[Math.max(0, lastAt(studio.clock * studio.tps))];
         if (n?.cell) centerOn(n.cell, false);
       }
       renderTime();
@@ -134,8 +152,8 @@ function drawRail() {
 
 function refreshLite() {
   if (!studio.model) return;
-  paintPlay($('play'), studio.playing || studio.waiting);
-  paintPlay($('quickPlay'), studio.playing);
+  paintPlay($('play'), studio.playing || studio.waiting || studio.awaitingAudio);
+  paintPlay($('quickPlay'), studio.playing || studio.awaitingAudio);
   $('time').textContent = stamp(studio.clock);
   if (!studio.simple) return;
   $('quickTime').textContent = mm(studio.clock);
@@ -148,9 +166,9 @@ export function bindPlayerView() {
   on('advanced', () => simpleMode(false));
   on('return', () => {
     simpleMode(true);
-    if (!studio.events.length) document.body.classList.add('empty');
+    if (!studio.events.length && !(studio.customWires?.length > 0)) document.body.classList.add('empty');
   });
   on('pulseInfo', () => $('start').click());
 }
 
-export { paintPlay, refreshLite, simpleMode };
+export { paintPlay, rebuildRailBins, refreshLite, simpleMode };

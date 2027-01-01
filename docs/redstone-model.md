@@ -151,14 +151,10 @@ pitch ranges and three to drum sounds at note 0.
 The full table, the GM map and the detection rules are in
 [multi-instrument.md](multi-instrument.md).
 
-The interface has two modes:
+The editor defaults to native instruments. The automatic setting chooses between two mappings.
 
-- **Native instruments** — every track plays the instrument it was written for, each
-  limited to its own two octaves.
-- **Extended harp range** (default) — piano and unidentified tracks use the five slots
-  below to reach F#1–F#7, the other instruments stay native, and the five occupied
-  instruments are replaced by the closest free timbre: bass→didgeridoo,
-  guitar→banjo, flute→bit, bell→chime.
+- **Native instruments** use the detected instrument for each track. Each melodic instrument spans two octaves.
+- **Extended piano range** uses five slots for piano and unidentified tracks to reach F#1–F#7. The other occupied instruments receive substitutes (bass→didgeridoo, guitar→banjo, flute→bit, bell→chime).
 
 The five-slot piano extension:
 
@@ -229,17 +225,11 @@ the one part of the wiring the arithmetic never described.
 - version drift: the ported sources are 1.12.2 (see `REL-06`), the export targets
   1.20.4
 
-`test/layout.acceptance.test.ts` still asserts only invariants that hold regardless
-of the above: note conservation, non-overlap between tracks, a valid `.litematic`,
-and the relative timing of `placed` events. The full simulation is a separate,
-deliberately slow test: it ticks blocks one by one, so it runs on scored fixtures
-rather than on every song.
+`test/layout.acceptance.test.ts` checks note conservation, region separation, file validity and relative timing. Scored fixtures also exercise the block simulator.
 
-The forced layout is the exception: it combines the whole song onto one connected
-spine, and `core/layout/forcedValidation.ts` walks the produced block graph,
-checking reachability, exact trigger ticks, repeater locking and support blocks,
-and refuses to export when the geometry is unsafe. That is a rising-edge graph
-check, not a full game simulation, and it says so in its own documentation.
+The desktop and web editors run the same simulator in `web/signal.ts` for redstone circuits with a start button and notes. `src/renderer/studio/signals.js` compares the trigger tick and position of each hit against the score and can reuse a verified timeline. Export waits for the current check to finish and reports failures or differences for review. Manual inputs, circuits without notes and command playback skip the button simulation.
+
+Forced layouts have an additional check. `src/core/layout/forcedValidation.ts` walks the block graph to verify reachability, trigger ticks, repeater locking and support blocks. It rejects unsafe geometry before export.
 
 ## See also
 

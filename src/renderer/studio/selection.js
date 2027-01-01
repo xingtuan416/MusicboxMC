@@ -1,29 +1,47 @@
-import { $, canvas, clamp, context, icon, on, pitchName, renderKeys, side, stamp, toast } from './ui.js';
-import { studio } from './session.js';
+import { $, canvas, clamp, context, icon, on, pitchName, renderKeys, stamp, toast } from './ui.js';
+import { studio, tickLabel } from './session.js';
 import { changeStructure, noteData, recordVoices } from './history.js';
 import { clearRuler, renderTime } from './timeline.js';
 import { clearInk, leavePen } from './pencil.js';
-import { leaveWire } from './wire.js';
-import { projectView, tuneBlock } from './inspect.js';
-import { BLOCK_NAMES, INSTRUMENT_KEYS, INST_META } from './palette.js';
+import { leaveWire, requestDeleteCustomWire } from './wire.js';
+import { customWireAt } from './wirePlan.js';
+import { projectView, setPanelCollapsed, tuneBlock } from './inspect.js';
+import { INSTRUMENT_KEYS, INST_META } from './palette.js';
 import { LEFT_AXIS_W, RULER_H, colAt, request, topBlock, updateCanvasCursor } from './viewport.js';
 import { pause } from './playback.js';
-import { ding, initAudio } from './audio.js';
-import { moveNotes, snappedTick, pitchRange, canRemoveSelection } from './edits.js';
+import { startNoteSequence } from './audio.js';
+import { moveNotes, snappedTick, pasteNotes, pitchRange, canRemoveSelection } from './edits.js';
 function copySelection(cut = false) {
   const notes = chosenNotes();
   if (!notes.length) return toast('请先选择音符盒');
-  studio.clipboardNotes = notes.map(noteData).sort((a, b) => a.tick - b.tick);
+  // Preserve audible spacing even when copying across different startup paths.
+  studio.clipboardNotes = notes
+    .map((n) => ({
+      note: noteData(n),
+      at: n.t,
+      custom: studio.model.lanes[n.lane][4] != null,
+    }))
+    .sort((a, b) => a.at - b.at);
   showClipboard();
-  if (cut) changeStructure('剪切', [], studio.clipboardNotes);
+  if (cut) changeStructure('剪切', [], notes.map(noteData));
   else toast('已复制 ' + notes.length + ' 个音符，移动播放头后粘贴');
 }
 
 function pasteSelection() {
   if (!studio.clipboardNotes.length) return toast('请先复制音符');
-  const target = snappedTick(studio.clock, studio.model.delay || 0);
-  const delta = target - studio.clipboardNotes[0].tick;
-  placeSelection(studio.clipboardNotes, delta, '粘贴', true);
+  const target = snappedTick(studio.clock, 0, studio.tps);
+  try {
+    const { moved, times } = pasteNotes(
+      studio.events.map(noteData),
+      studio.clipboardNotes,
+      target,
+      studio.nextUid,
+      studio.model,
+    );
+    changeStructure('粘贴', moved, [], times);
+  } catch (error) {
+    toast(error.message);
+  }
 }
 
 function placeSelection(notes, delta, name, copy = false) {
@@ -52,8 +70,14 @@ function nudge(delta) {
 
 function deleteSelection() {
   const notes = chosenNotes();
-  if (!notes.length) return;
-  changeStructure('删除', [], notes.map(noteData));
+  if (notes.length) {
+    changeStructure('删除', [], notes.map(noteData));
+    return;
+  }
+  if (studio.selected) {
+    const cw = customWireAt(studio.selected.col.x, studio.selected.col.z, studio.customWires);
+    if (cw) requestDeleteCustomWire(cw.id);
+  }
 }
 
 function showClipboard() {
@@ -86,7 +110,7 @@ function showMulti(ids) {
   if (!list.length) return;
   studio.multi = ids;
   studio.visibleSelection = list;
-  side.hidden = false;
+  setPanelCollapsed(false);
   $('project').hidden = $('inspect').hidden = true;
   $('batch').hidden = $('back').hidden = false;
   $('sideTitle').textContent = '选区';
@@ -94,12 +118,16 @@ function showMulti(ids) {
   const a = list[0],
     b = list.at(-1);
   $('spanLabel').textContent =
-    stamp(a.t / 20) + ' – ' + stamp(b.t / 20) + '  ·  ' + new Set(list.map((n) => n.lane)).size + ' 条主线';
+    stamp(a.t / studio.tps) +
+    ' – ' +
+    stamp(b.t / studio.tps) +
+    '  ·  ' +
+    new Set(list.map((n) => n.lane)).size +
+    ' 条主线';
   const sel = $('batchInst');
   sel.replaceChildren(new Option('多种乐器', ''));
   sel.firstChild.disabled = true;
-  for (const k of INSTRUMENT_KEYS)
-    sel.add(new Option(INST_META[k].name + ' · ' + BLOCK_NAMES[studio.model.defs[k].baseBlock.slice(10)], k));
+  for (const k of INSTRUMENT_KEYS) sel.add(new Option(INST_META[k].name + ' · ' + INST_META[k].baseName, k));
   sel.value = list.every((n) => n.key === a.key) ? a.key : '';
   const limits = pitchRange(list);
   $('pitchLimits').textContent = limits.label;
@@ -110,6 +138,11 @@ function showMulti(ids) {
   }
   $('cutBatch').disabled = $('deleteBatch').disabled = !canRemoveSelection(list.length, studio.events.length);
   $('earlier').disabled = a.t - (studio.model.delay || 0) <= 2;
+  const stepTime = tickLabel(2);
+  $('earlier').textContent = '← ' + stepTime;
+  $('later').textContent = stepTime + ' →';
+  $('earlier').title = '提前 ' + stepTime + ' (Alt+←)';
+  $('later').title = '延后 ' + stepTime + ' (Alt+→)';
   $('resetBatch').disabled = list.every((n) => n.key === n.orig[0] && n.n === n.orig[1]);
   $('allNotes').disabled = list.length === studio.events.length;
   if (keepOpen) refreshGroupPop(anchor);
@@ -196,10 +229,10 @@ function markTimeline(g, w, h) {
   if (!studio.multi.size) return;
   g.save();
   g.fillStyle = '#277e5d21';
-  const x = (studio.visibleSelection[0].t / 20 / studio.duration) * w;
+  const x = (studio.visibleSelection[0].t / studio.tps / studio.duration) * w;
   const length = Math.max(
     3,
-    ((studio.visibleSelection.at(-1).t - studio.visibleSelection[0].t) / 20 / studio.duration) * w,
+    ((studio.visibleSelection.at(-1).t - studio.visibleSelection[0].t) / studio.tps / studio.duration) * w,
   );
   g.fillRect(x, 19, length, h - 19);
   g.fillStyle = '#257c59';
@@ -347,10 +380,8 @@ function batchKey(e) {
 }
 
 function stopAudition() {
-  clearInterval(studio.listenTimer);
-  studio.listenTimer = null;
-  if (studio.listenBus) studio.listenBus.disconnect();
-  studio.listenBus = null;
+  studio.listenPlayer?.stop();
+  studio.listenPlayer = null;
   $('batchListen').textContent = '试听选段';
   $('batchListen').classList.remove('active');
   if ($('audNote').getAttribute('aria-pressed') === 'true') {
@@ -362,33 +393,24 @@ function stopAudition() {
 }
 
 export function auditionSelection() {
-  if (studio.listenBus) {
+  if (studio.listenPlayer) {
     stopAudition();
     return;
   }
   const notes = chosenNotes();
   if (!notes.length) return;
   pause();
-  initAudio();
-  studio.listenBus = studio.ctx.createGain();
-  studio.listenBus.connect(studio.gain);
-  const start = studio.ctx.currentTime + 0.05 - notes[0].t / 20;
   $('batchListen').textContent = '停止试听';
   $('batchListen').classList.add('active');
   $('audNote').innerHTML = icon('stop');
   $('audNote').setAttribute('aria-pressed', 'true');
   $('audNote').title = '停止试听';
   $('audNote').setAttribute('aria-label', '停止试听');
-  let index = 0;
-  function feed() {
-    while (index < notes.length && start + notes[index].t / 20 <= studio.ctx.currentTime + 0.14) {
-      const n = notes[index++];
-      ding(n, Math.max(studio.ctx.currentTime, start + n.t / 20), studio.listenBus);
-    }
-    if (index === notes.length && studio.ctx.currentTime > start + notes.at(-1).t / 20 + 2) stopAudition();
-  }
-  studio.listenTimer = setInterval(feed, 30);
-  feed();
+  studio.listenPlayer = startNoteSequence(notes, {
+    leadIn: 0.05,
+    tail: 2,
+    onEnd: stopAudition,
+  });
 }
 
 export function bindSelection() {
@@ -410,6 +432,12 @@ export function bindSelection() {
   on('menuAll', () => {
     $('canvasMenu').hidePopover();
     selectSong();
+  });
+  on('menuDeleteWire', () => {
+    $('canvasMenu').hidePopover();
+    if (!studio.selected) return;
+    const cw = customWireAt(studio.selected.col.x, studio.selected.col.z, studio.customWires);
+    if (cw) requestDeleteCustomWire(cw.id);
   });
   on('cutBatch', () => copySelection(true));
   on('deleteBatch', deleteSelection);

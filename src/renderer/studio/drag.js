@@ -1,14 +1,15 @@
 // Interactive drag-move and Alt-copy for selected note blocks, reusing the real relayout Worker.
-import { penPreviewLimit, studio } from './session.js';
+import { studio } from './session.js';
 import { $, canvas, clamp, keyOf, toast } from './ui.js';
 import { LEFT_AXIS_W, RULER_H, request, updateCanvasCursor } from './viewport.js';
 import { hidePop } from './inspect.js';
 import { chosenNotes } from './selection.js';
-import { noteData, replayChange } from './history.js';
+import { noteData, pushHistory, replayChange } from './history.js';
 import { editedScore } from './edits.js';
 import { GenerationJob } from './platform.js';
 import { tile } from './blocks.js';
 import { buildVisualLanes, computeGroupDragTarget, formatDragTip } from './dragPlan.js';
+import { useLocalPreview } from './studioLogic.js';
 import { pause } from './playback.js';
 
 export function isNoteSelected(note) {
@@ -163,7 +164,8 @@ function dragPreviewInput(drag, target) {
   };
   const { notes } = editedScore(drag.allNotes, op, false);
   const full = [...notes.values()];
-  if (full.length <= penPreviewLimit) return { local: false, score: full, anchorRef: null };
+  if (!useLocalPreview(full.length, studio.customWires))
+    return { local: false, score: full, anchorRef: null };
 
   // Large song fallback: include a wide tick window around affected lanes.
   const affectedLines = new Set([...drag.selected.map((n) => n.line), ...target.moved.map((n) => n.line)]);
@@ -314,7 +316,7 @@ function queueDragPreview() {
     layout: studio.layout,
     laneNames: studio.laneNames,
     bpm: studio.model.info.baseBpm,
-    customWires: studio.customWires?.length ? studio.customWires : undefined,
+    customWires: !input.local && studio.customWires?.length ? studio.customWires : undefined,
   });
 }
 
@@ -349,8 +351,7 @@ export function commitNoteDrag() {
     single: wasSingle && target.moved.length === 1,
   };
   replayChange(op, 2, () => {
-    studio.past.push(op);
-    studio.future = [];
+    pushHistory(op);
   });
 }
 
@@ -508,7 +509,7 @@ export function drawDragOverlay(g, s) {
   g.restore();
 
   const tip = $('inkTip');
-  tip.textContent = formatDragTip(target, plan, planBad, drag.selected.length);
+  tip.textContent = formatDragTip(target, plan, planBad, drag.selected.length, studio.tps);
   tip.hidden = false;
   tip.className = bad ? 'bad' : plan || target.noop ? '' : 'wait';
   const width = tip.offsetWidth;

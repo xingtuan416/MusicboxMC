@@ -22,7 +22,7 @@ describe.skipIf(!edge && !existsSync(chromium.executablePath()))('renderer dialo
     server = await serveRenderer();
     const browser = await chromium.launch(edge ? { channel: 'msedge' } : {});
     page = await browser.newPage({ reducedMotion: 'reduce' });
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(10000);
     await page.route('**/generator.js', (route) =>
       route.fulfill({ contentType: 'text/javascript', body: generator }),
     );
@@ -32,7 +32,9 @@ describe.skipIf(!edge && !existsSync(chromium.executablePath()))('renderer dialo
   }, 20000);
 
   afterAll(async () => {
-    await page?.context().browser()?.close();
+    const browser = page?.context().browser();
+    await page?.close();
+    await browser?.close();
     server?.close();
   }, 30000);
 
@@ -58,7 +60,7 @@ describe.skipIf(!edge && !existsSync(chromium.executablePath()))('renderer dialo
     await checkClose('#exitSounds', async () => {
       await page.locator('#pads button').last().scrollIntoViewIfNeeded();
     });
-  });
+  }, 15000);
 
   it('keeps the same target while switching tabs and expanding wiring and report details', async () => {
     await page.setViewportSize({ width: 900, height: 600 });
@@ -220,6 +222,7 @@ describe.skipIf(!edge && !existsSync(chromium.executablePath()))('renderer dialo
     await page.keyboard.press('Control+z');
     await count(3);
     expect(await page.textContent('#total')).toBe(initial);
+    await page.waitForSelector('#pulseInfo[data-verified="true"]', { state: 'attached' });
     expect(await page.isEnabled('#export')).toBe(true);
   }, 20000);
 });

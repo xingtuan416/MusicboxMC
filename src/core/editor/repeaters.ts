@@ -45,6 +45,7 @@ export interface CustomRepeaterHint {
   key: string;
   lane?: number;
   afterRootX?: number;
+  defaultDelay?: number;
   protectedReason?: RepeaterProtectReason;
 }
 
@@ -131,6 +132,7 @@ export function classifyRepeaters(
 
     const custom = customHints?.get(k);
     if (custom) {
+      if (custom.defaultDelay !== undefined) base.defaultDelay = custom.defaultDelay;
       if (custom.protectedReason) {
         base.protectedReason = custom.protectedReason;
       } else {

@@ -1,4 +1,6 @@
 import { createTextures } from './textures.js';
+import { INSTRUMENT_KEYS } from './samples.js';
+import { INSTRUMENT_NAMES as INSTRUMENT_NAME_MAP, instrumentName } from '../instruments.js';
 
 const BLOCK_NAMES = {
   note_block: '音符盒',
@@ -26,35 +28,8 @@ const BLOCK_NAMES = {
   oak_wall_sign: '橡木告示牌',
 };
 
-const INSTRUMENT_KEYS = [
-  'harp',
-  'bass',
-  'basedrum',
-  'snare',
-  'hat',
-  'guitar',
-  'flute',
-  'bell',
-  'chime',
-  'xylophone',
-  'iron_xylophone',
-  'cow_bell',
-  'didgeridoo',
-  'bit',
-  'banjo',
-  'pling',
-];
-
-const INSTRUMENT_NAMES =
-  '竖琴 贝斯 底鼓 小军鼓 踩镲 吉他 长笛 铃铛 风铃 木琴 铁木琴 牛铃 迪吉里杜管 方波 班卓琴 电子琴'.split(' ');
-
 const BASE_BLOCK_KEYS =
   'dirt oak_planks stone sand glass white_wool clay gold_block packed_ice bone_block iron_block soul_sand pumpkin emerald_block hay_block glowstone'.split(
-    ' ',
-  );
-
-const BASE_BLOCK_CN =
-  '泥土 橡木板 石头 沙子 玻璃 白色羊毛 黏土块 金块 浮冰 骨块 铁块 灵魂沙 南瓜 绿宝石块 干草捆 荧石'.split(
     ' ',
   );
 
@@ -80,23 +55,15 @@ const PALETTE_COLORS = [
 const INST_META = {};
 
 INSTRUMENT_KEYS.forEach((k, i) => {
+  const base = BASE_BLOCK_KEYS[i];
   INST_META[k] = {
-    name: INSTRUMENT_NAMES[i],
+    name: INSTRUMENT_NAME_MAP[k],
     color: PALETTE_COLORS[i],
-    base: BASE_BLOCK_KEYS[i],
-    baseName: BASE_BLOCK_CN[i],
+    base,
+    baseName: BLOCK_NAMES[base],
   };
 });
 
 const { textures, textureDataUrls } = createTextures();
 
-export {
-  BASE_BLOCK_CN,
-  BASE_BLOCK_KEYS,
-  BLOCK_NAMES,
-  INSTRUMENT_KEYS,
-  INSTRUMENT_NAMES,
-  INST_META,
-  textureDataUrls,
-  textures,
-};
+export { BLOCK_NAMES, INSTRUMENT_KEYS, INST_META, instrumentName, textureDataUrls, textures };

@@ -1,5 +1,5 @@
 import { auditionSelection, clearMulti, stopAudition } from './selection.js';
-import { studio } from './session.js';
+import { studio, tickLabel } from './session.js';
 import {
   $,
   balloon,
@@ -28,6 +28,8 @@ import {
   repeaterMeta,
   setRepeaterDelay,
 } from './repeaters.js';
+import { analyzePowerSources, customWireAt, isCustomWirePowered } from './wirePlan.js';
+import { requestDeleteCustomWire } from './wire.js';
 function projectView(clear = true) {
   if (clear) clearMulti();
   hidePop();
@@ -44,14 +46,46 @@ function projectView(clear = true) {
   $('sideTitle').textContent = '投影概览';
 }
 
+let panelCollapsed = false;
+
+function isStackedLayout() {
+  return window.innerWidth <= 700 && !(window.innerHeight <= 500 && window.innerWidth >= 560);
+}
+
+function syncPanelLayout() {
+  const stacked = isStackedLayout();
+  if (stacked) {
+    side.hidden = false;
+    side.classList.toggle('collapsed', panelCollapsed);
+  } else {
+    side.classList.remove('collapsed');
+    side.hidden = panelCollapsed;
+  }
+  const toggleBtn = $('mobileAsideToggle');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-expanded', String(!panelCollapsed));
+    toggleBtn.textContent = panelCollapsed ? '展开 ▴' : '收起 ▾';
+  }
+  const panelBtn = $('panelToggle');
+  if (panelBtn) {
+    panelBtn.title = panelCollapsed ? '展开右侧面板' : '收起右侧面板';
+    panelBtn.setAttribute('aria-expanded', String(!panelCollapsed));
+  }
+  request();
+}
+
+function setPanelCollapsed(collapsed) {
+  panelCollapsed = Boolean(collapsed);
+  syncPanelLayout();
+}
+
 function openInspect(b) {
-  side.hidden = false;
+  setPanelCollapsed(false);
   $('inspect').hidden = false;
   $('project').hidden = true;
   $('back').hidden = false;
   $('sideTitle').textContent = '方块属性';
   $('loc2').textContent = 'X ' + b.col.x + '   Y ' + b.y + '   Z ' + b.col.z;
-  $('panelToggle').title = '收起右侧面板';
   $('inspect').scrollTop = 0;
 }
 
@@ -68,7 +102,7 @@ function projectInfo() {
   $('measure').textContent = [studio.model.size.x, studio.model.size.y, studio.model.size.z].join(' × ');
   $('blocks').textContent = studio.model.total.toLocaleString() + ' 个';
   $('delayRow').hidden = !studio.model.delay;
-  $('delaySeconds').textContent = ((studio.model.delay || 0) / 20).toFixed(1) + ' 秒';
+  $('delaySeconds').textContent = tickLabel(studio.model.delay || 0);
   $('laneNum').textContent = studio.model.lanes.length + ' 条主线';
   $('trackList').replaceChildren();
 
@@ -91,7 +125,7 @@ function projectInfo() {
       String(i + 1).padStart(2, '0') + '　' + (l[7] || track?.name || '主线 ' + (i + 1));
     item.querySelector('small').textContent = counts.get(i) + ' 音  ›';
     item.onclick = () => {
-      const target = studio.events.find((ev) => ev.lane === i && ev.t >= studio.clock * 20) || n;
+      const target = studio.events.find((ev) => ev.lane === i && ev.t >= studio.clock * studio.tps) || n;
       pause();
       locate(target.cell);
       ding(target);
@@ -108,12 +142,12 @@ function select(b, listen = true, jump = true, edit = true) {
   studio.selected = b;
   const { x, z, note } = b.col;
   const n = b.type === 'note_block' ? note : null;
-  if (jump && (n || b.col.t != null)) seek((n?.t ?? b.col.t) / 20, false, false);
+  if (jump && (n || b.col.t != null)) seek((n?.t ?? b.col.t) / studio.tps, false, false);
   if (n && listen) ding(n);
 
   $('coords').textContent = 'X ' + x + '  Y ' + b.y + '  Z ' + z;
   $('block').textContent = BLOCK_NAMES[b.type] || b.type;
-  $('ident').textContent = n ? INST_META[n.key].name + '  /  ' + pitchName(n) : b.type;
+  $('ident').textContent = n ? INST_META[n.key].name + '  /  ' + pitchName(n) : '';
   tile(context($('tile')), b, 0, 0, 49, studio.power[b.id] || 0);
 
   $('pitch').hidden = $('chord').hidden = !n;
@@ -145,7 +179,7 @@ function select(b, listen = true, jump = true, edit = true) {
     );
 
     const chord = studio.groups.get(n.t) || [n];
-    $('when').textContent = (n.t / 20).toFixed(2) + ' s · ' + n.t + ' 刻';
+    $('when').textContent = (n.t / studio.tps).toFixed(2) + ' s · ' + n.t + ' 刻';
     $('moment').textContent = '同刻发声 · ' + chord.length;
     $('group').replaceChildren();
     for (const other of chord.slice(0, 96)) {
@@ -212,12 +246,42 @@ function select(b, listen = true, jump = true, edit = true) {
       : '切换垂直结构可以检查同一格不同高度的方块。';
   }
 
+  const customWire = customWireAt(x, z, studio.customWires);
+  if (customWire) {
+    addField(
+      '线路类型',
+      customWire.lane ? '自绘主线「' + customWire.lane.name + '」' : '自绘红石线 #' + customWire.id,
+    );
+    const { cells, palette, button } = studio.model;
+    const powered = isCustomWirePowered(customWire, analyzePowerSources(cells, palette, button).powered);
+    const pRow = document.createElement('div');
+    pRow.className = 'field';
+    pRow.innerHTML = '<span>电源状态</span><b></b>';
+    pRow.lastChild.textContent = powered ? '已接通' : '未接电源（不会通电）';
+    if (!powered) pRow.lastChild.className = 'repProtect';
+    $('props').append(pRow);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.id = 'deleteCustomWire';
+    delBtn.className = 'wide dangerBtn mt10';
+    delBtn.textContent = '删除此自绘红石线';
+    delBtn.onclick = () => requestDeleteCustomWire(customWire.id);
+    $('props').append(delBtn);
+
+    if (!powered) {
+      $('hint').textContent = '这条红石线未接通电源，不会传递信号。可删除后从金块或亮起的红石线起笔重绘。';
+    } else if (b.type !== 'repeater') {
+      $('hint').textContent = '这是自绘红石线，点击上方按钮或按 Delete 可删除（支持 Ctrl+Z 撤销）。';
+    }
+  }
+
   const c = b.col;
   const t = c.note?.t ?? c.t;
   $('trace').hidden = c.slot == null;
   if (!$('trace').hidden) {
     $('trackId').textContent = '第 ' + (c.lane + 1) + ' 线';
-    $('signal').textContent = t + ' 刻 · ' + (t / 20).toFixed(2) + ' s';
+    $('signal').textContent = t + ' 刻 · ' + (t / studio.tps).toFixed(2) + ' s';
     for (const [id, d] of [
       ['before', -1],
       ['after', 1],
@@ -231,7 +295,7 @@ function select(b, listen = true, jump = true, edit = true) {
       });
     }
     on('goTime', () => {
-      seek(t / 20, false, false);
+      seek(t / studio.tps, false, false);
       if (!studio.playing) play();
     });
   }
@@ -275,7 +339,8 @@ function hidePop() {
     el.hidden = true;
   }
   $('inspect').classList.remove('noteView');
-  if (studio.selected?.type === 'note_block') $('hint').textContent = '双击音符盒调音，右键打开菜单。';
+  if (studio.selected?.type === 'note_block')
+    $('hint').textContent = '拖动已选音符可移动，Alt 拖动复制，Shift 锁轴；双击或右键调音。';
 }
 
 export function tuneBlock(b) {
@@ -292,7 +357,7 @@ export function tuneBlock(b) {
   $('pitch').hidden = Boolean(count);
   $('popTitle').textContent = count ? '已选 ' + count.toLocaleString() + ' 个音符盒' : '音符盒';
   balloon.setAttribute('aria-label', count ? $('popTitle').textContent : '调整音符盒');
-  $('audNote').title = count ? (studio.listenBus ? '停止试听' : '试听选段') : '试听';
+  $('audNote').title = count ? (studio.listenPlayer ? '停止试听' : '试听选段') : '试听';
   $('audNote').setAttribute('aria-label', $('audNote').title);
   studio.needsPop = studio.linked !== b || balloon.hidden;
   studio.linked = b;
@@ -412,10 +477,10 @@ function attachPop(initial = false) {
 
 export function bindInspect() {
   on('back', () => projectView());
-  on('panelToggle', () => {
-    side.hidden = !side.hidden;
-    $('panelToggle').title = side.hidden ? '展开右侧面板' : '收起右侧面板';
-  });
+  on('mobileAsideToggle', () => setPanelCollapsed(!panelCollapsed));
+  on('panelToggle', () => setPanelCollapsed(!panelCollapsed));
+  window.addEventListener('resize', syncPanelLayout);
+  syncPanelLayout();
   on('nextnote', () => {
     if (!studio.selected) return;
     const c = studio.selected.col;
@@ -454,4 +519,4 @@ export function bindInspect() {
   });
 }
 
-export { attachPop, hidePop, projectInfo, projectView, select };
+export { attachPop, hidePop, projectInfo, projectView, select, setPanelCollapsed, syncPanelLayout };

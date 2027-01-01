@@ -10,5 +10,6 @@
 *.jar binary
 *.zip binary
 *.ogg binary
+*.mp3 binary
 *.mid binary
 *.litematic binary

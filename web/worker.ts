@@ -24,7 +24,7 @@ interface BuildJob {
   customWires?: CustomWire[];
   previewOnly?: boolean;
 }
-type Job = BuildJob | { save: VoiceEdit[]; repeaters?: RepeaterEdit[]; name?: string };
+type Job = BuildJob | { save: VoiceEdit[]; repeaters?: RepeaterEdit[]; name?: string; author?: string };
 
 interface Report {
   code: string;
@@ -89,7 +89,7 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
   try {
     if ('save' in data) {
       if (!encode) throw new Error('投影尚未生成');
-      const stream = new Blob([encode(data.save, data.name, data.repeaters)])
+      const stream = new Blob([encode(data.save, data.name, data.repeaters, data.author)])
         .stream()
         .pipeThrough(new CompressionStream('gzip'));
       self.postMessage({ blob: await new Response(stream).blob() });

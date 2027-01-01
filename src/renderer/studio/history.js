@@ -1,4 +1,4 @@
-import { studio } from './session.js';
+import { studio, tickLabel } from './session.js';
 import { $, clamp, on, toast } from './ui.js';
 import { clearMulti, setMarquee, showClipboard, showMulti, stopAudition } from './selection.js';
 import { pause } from './playback.js';
@@ -6,26 +6,68 @@ import { clearInk, setPen, syncPenPanel } from './pencil.js';
 import { blankModel } from './sketch.js';
 import { initModel } from './circuit.js';
 import { GenerationJob } from './platform.js';
-import { load, saveResult } from './files.js';
+import { cancelPendingLayout, reloadLayout, saveResult, refreshExportControls } from './files.js';
 import { centerOn, request, setHand, setMode, updateCanvasCursor } from './viewport.js';
 import { select } from './inspect.js';
 import { renderTime } from './timeline.js';
-import { INST_META } from './palette.js';
+import { rebuildRailBins } from './playerView.js';
 import { ding } from './audio.js';
 import { editedScore } from './edits.js';
 import { rememberCircuit, takeRecent } from './recent.js';
-import { applyRepeaterOp, repeaterList } from './repeaters.js';
+import { applyRepeaterOp, relocateRepeaters, repeaterList } from './repeaters.js';
+import { copyLightSettings } from './studioLogic.js';
+
+const MAX_HISTORY = 120;
+
+export function pushHistory(op) {
+  studio.past.push(op);
+  while (studio.past.length > MAX_HISTORY) {
+    studio.past.shift();
+  }
+  studio.future = [];
+}
+
 function laneDelayOf(lane, model = studio.model) {
   return model?.lanes?.[lane]?.[6] ?? model?.delay ?? 0;
 }
 
-function replayChange(op, direction, commit) {
+// MIDI IDs follow the original block order. Changing chord geometry may
+// permute simultaneous voices, even when the same notes are still present.
+function matchSourceNotes(notes) {
+  const groups = new Map();
+  for (const { uid, line, tick, key, n } of studio.originalNotes.values()) {
+    const id = [line, tick, key, n].join('/');
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(uid);
+  }
+  for (const ids of groups.values()) ids.reverse();
+  return notes.every((note, i) => {
+    const id = [note.lane, note.baseTick, note.key, note.n].join('/');
+    const uid = groups.get(id)?.pop();
+    if (uid == null) return false;
+    note.sourceUid = note.uid ?? i;
+    note.uid = uid;
+    return true;
+  });
+}
+
+function replayChange(op, direction, commit, kind = 'edit') {
   if (studio.saving || studio.pending || studio.reflow) return;
   const undo = direction === 1;
   let nextWires = [...(studio.customWires || [])];
   if (op.wireAdd) {
     if (undo) nextWires = nextWires.filter((w) => w.id !== op.wireAdd.id);
     else nextWires.push(op.wireAdd);
+  }
+  if (op.wireRemove?.length) {
+    if (undo) {
+      const existing = new Set(nextWires.map((w) => w.id));
+      for (const w of op.wireRemove) if (!existing.has(w.id)) nextWires.push(w);
+      nextWires.sort((a, b) => a.id - b.id);
+    } else {
+      const drop = new Set(op.wireRemove.map((w) => w.id));
+      nextWires = nextWires.filter((w) => !drop.has(w.id));
+    }
   }
   let score;
   let added = [];
@@ -51,14 +93,16 @@ function replayChange(op, direction, commit) {
       op.prevBaseScore = studio.events.map(baseNoteData);
     }
   }
-  if (op.layout) score = new Map(studio.events.map(baseNoteData).map((note) => [note.uid, note]));
+  if (op.layout && !restoreRepeaters && !op.useSoundingTicks)
+    score = new Map(studio.events.map(baseNoteData).map((note) => [note.uid, note]));
   stopAudition();
   pause();
   clearInk(true);
-  const reset =
+  let fromSource =
     !studio.sketch &&
-    studio.catalog.layout === studio.layout &&
-    !op.layout &&
+    !nextWires.length &&
+    (undo || !op.useSoundingTicks) &&
+    (op.layout || studio.catalog.layout === studio.layout) &&
     score.size === studio.originalNotes.size &&
     Array.from(score.values()).every((n) => {
       const orig = studio.originalNotes.get(n.uid);
@@ -67,10 +111,10 @@ function replayChange(op, direction, commit) {
   const tx = {
     score,
     selection: added.map((n) => n.uid),
-    target: added.length ? added[0].tick / 20 : null,
+    target: added.length ? added[0].tick / studio.tps : null,
+    paste: !undo && !!op.pasteTimes,
     inserted: !!op.ink && !undo,
     single: !!op.single && !undo,
-    preserveEdits: op.layout ? [...studio.edit] : undefined,
     view: {
       scale: studio.scale,
       ox: studio.ox,
@@ -81,7 +125,7 @@ function replayChange(op, direction, commit) {
       pen: studio.pen,
       wire: studio.wire,
       eraser: studio.eraser,
-      at: studio.clock - (studio.model.delay || 0) / 20,
+      at: studio.clock - (studio.model.delay || 0) / studio.tps,
       started: studio.started,
     },
   };
@@ -91,9 +135,12 @@ function replayChange(op, direction, commit) {
     rememberCircuit(op, direction);
     studio.worker = null;
     const empty = blankModel(studio.model.cfg);
+    empty.cfg.redstoneLayout = scheme;
     empty.sources = studio.catalog.sources;
     empty.voices = studio.catalog.voices;
+    empty.laneSources = studio.catalog.laneSources;
     empty.info = studio.model.info;
+    studio.layout = scheme;
     commit();
     studio.model = empty;
     initModel(tx);
@@ -101,6 +148,21 @@ function replayChange(op, direction, commit) {
     return;
   }
   const w = (studio.reflow = cached?.worker ?? new GenerationJob());
+  studio.reflowKind = kind;
+  studio.reflowLayout = kind === 'layout' ? scheme : null;
+  refreshExportControls();
+  let locating = op.layout && !undo && !cached && !op.useSoundingTicks && op.prevRepeaters?.length;
+  const generate = (repeaters) =>
+    w.postMessage({
+      file: studio.file,
+      cfg: studio.model.cfg,
+      layout: scheme,
+      score: fromSource ? null : [...score.values()],
+      laneNames: studio.laneNames,
+      bpm: studio.model.info.baseBpm,
+      repeaters,
+      customWires: nextWires.length ? nextWires : undefined,
+    });
   const timer = setTimeout(() => {
     if (w === studio.reflow) $('busyEdit').showModal();
   }, 160);
@@ -114,8 +176,46 @@ function replayChange(op, direction, commit) {
   w.onerror = () => fail('无法重新布线，已保留原电路');
   w.onmessage = ({ data: d }) => {
     if (studio.reflow !== w) return;
-    clearTimeout(timer);
     if (d.error) return fail(d.error);
+    if (op.layout && fromSource && !cached && !matchSourceNotes(d.notes))
+      return fail('布线会改变音符，已保留原电路');
+    for (const wire of nextWires) {
+      const parent = studio.model.wireParents?.[wire.id];
+      if (parent != null && d.wireParents?.[wire.id] !== parent)
+        return fail('操作会断开自绘支线，请先删除支线');
+    }
+    let unresolved = false;
+    if (locating) {
+      locating = false;
+      const moved = relocateRepeaters(op.prevRepeaters, studio.model, d);
+      if (moved?.length) return generate(moved);
+      unresolved = !moved;
+    }
+    // Only the common startup latency may change. Matching the stored base
+    // score alone would miss a repeater that now drives a different chord.
+    const delta = (d.delay || 0) - (studio.model.delay || 0);
+    if (
+      op.layout &&
+      (unresolved || d.notes.some((n, i) => studio.byUid.get(n.uid ?? i)?.t !== n.t - delta))
+    ) {
+      if (cached || undo || !op.prevRepeaters || op.useSoundingTicks)
+        return fail('触发时间不一致，已保留原电路');
+      // Parallel chord banks have no editable individual driver. Regenerate
+      // from the sounding score and retain the original overrides for undo.
+      op.useSoundingTicks = true;
+      fromSource = false;
+      score = tx.score = new Map(studio.events.map((n) => [n.uid, noteData(n)]));
+      return generate();
+    }
+    clearTimeout(timer);
+    if (
+      tx.paste &&
+      d.notes.some((n, i) => {
+        const time = op.pasteTimes.get(n.uid ?? i);
+        return time != null && time !== n.t;
+      })
+    )
+      return fail('布线会改变粘贴位置，已保留原电路');
     if (
       d.notes.length !== score.size ||
       d.notes.some((n, i) => score.get(n.uid ?? i)?.tick !== (n.baseTick ?? n.t - laneDelayOf(n.lane, d)))
@@ -123,20 +223,24 @@ function replayChange(op, direction, commit) {
       fail('触发时间不一致，已保留原电路');
       return;
     }
-    if (!reset && !cached) {
+    if (!fromSource && !cached) {
       d.reports = d.reports
         .filter((r) => !/RANGE|DRUM|INSTRUMENT/.test(r.code))
         .concat(studio.catalog.reports);
-      for (const k of ['sources', 'voices', 'pack', 'dropped', 'outside']) d[k] = studio.catalog[k];
+      for (const k of ['sources', 'voices', 'pack', 'dropped', 'outside', 'laneSources'])
+        d[k] = studio.catalog[k];
     }
-    const delta = (d.delay || 0) - (studio.model.delay || 0);
     rememberCircuit(op, direction);
     studio.worker = w;
     w.onmessage = saveResult;
     w.onerror = null;
     studio.reflow = null;
+    studio.reflowKind = null;
+    studio.reflowLayout = null;
     if (op.nextUid != null && !undo) studio.nextUid = Math.max(studio.nextUid, op.nextUid);
     studio.layout = scheme;
+    // History owns the circuit, while the active project owns its audition and author settings.
+    copyLightSettings(d.cfg, studio.model.cfg);
     d.cfg.redstoneLayout = scheme;
     commit();
     studio.model = d;
@@ -145,17 +249,23 @@ function replayChange(op, direction, commit) {
     if (op.ink && !undo && !delta) return;
     const message = undo
       ? '已撤销'
-      : op.wireAdd
-        ? op.wireAdd.lane
-          ? '已扩出新主线（Z ' + op.wireAdd.lane.z + '），可用铅笔添加音符'
-          : '已绘制红石线（' + op.wireAdd.cells.length + ' 格）'
-        : op.layout
-          ? '已切换布线'
-          : op.name + ' · ' + (added.length || removed.length) + ' 个音符';
-    toast(
-      message +
-        (delta ? '，启动' + (delta > 0 ? '推迟' : '提前') + (Math.abs(delta) / 20).toFixed(1) + ' 秒' : ''),
-    );
+      : op.wireRemove?.length
+        ? '已删除 ' +
+          op.wireRemove.length +
+          ' 条自绘红石线' +
+          (removed.length ? '及 ' + removed.length + ' 个依赖音符' : '')
+        : op.wireAdd
+          ? op.wireAdd.lane
+            ? '已扩出新主线（Z ' + op.wireAdd.lane.z + '），可用铅笔添加音符'
+            : op.unpowered
+              ? '已绘制未接电源的红石线（不会通电，点击可删除）'
+              : '已绘制红石线（' + op.wireAdd.cells.length + ' 格）'
+          : op.layout
+            ? op.useSoundingTicks
+              ? '已切换布线，改档已计入音符时间'
+              : '已切换布线'
+            : op.name + ' · ' + (added.length || removed.length) + ' 个音符';
+    toast(message + (delta ? '，启动' + (delta > 0 ? '推迟' : '提前') + tickLabel(Math.abs(delta)) : ''));
   };
   if (cached) {
     w.verify()
@@ -165,29 +275,50 @@ function replayChange(op, direction, commit) {
       .catch((e) => fail(e.message));
     return;
   }
-  const layoutScore = op.layout ? studio.events.map(baseNoteData) : [...score.values()];
-  const activeRepeaters = restoreRepeaters || (op.layout ? repeaterList() : undefined);
-  w.postMessage({
-    file: studio.file,
-    cfg: studio.model.cfg,
-    layout: scheme,
-    score: reset ? null : layoutScore,
-    laneNames: studio.laneNames,
-    bpm: studio.model.info.baseBpm,
-    repeaters: activeRepeaters,
-    customWires: nextWires.length ? nextWires : undefined,
-  });
+  generate(restoreRepeaters ?? undefined);
 }
 
 function applyScheme() {
-  if (!studio.file) return;
+  if (!studio.file || !studio.model) return;
+  const next = $('layout').value;
+  if (studio.saving) {
+    $('layout').value = studio.layout;
+    return;
+  }
+  if (studio.pending) {
+    if (studio.pendingKind !== 'layout') {
+      $('layout').value = studio.layout;
+      return;
+    }
+    if (next === studio.pendingLayout) return;
+    if (next === studio.layout) {
+      cancelPendingLayout();
+      return;
+    }
+    return reloadLayout(next);
+  }
+  if (studio.reflow) {
+    if (studio.reflowKind !== 'layout') {
+      $('layout').value = studio.layout;
+      return;
+    }
+    if (next === studio.reflowLayout) return;
+    abortReflow();
+    if (next === studio.layout) return;
+    $('layout').value = next;
+  }
+  if (next === studio.layout) return;
   if (!studio.sketch && !studio.edit.size && !studio.repeaterEdits?.size && !studio.customWires?.length)
-    return load(studio.file, $('layout').value);
-  const op = { name: '布线', plus: [], minus: [], layout: [studio.layout, $('layout').value] };
-  replayChange(op, 2, () => {
-    studio.past.push(op);
-    studio.future = [];
-  });
+    return reloadLayout(next);
+  const op = { name: '布线', plus: [], minus: [], layout: [studio.layout, next] };
+  replayChange(
+    op,
+    2,
+    () => {
+      pushHistory(op);
+    },
+    'layout',
+  );
 }
 
 function resetBatch(tx) {
@@ -206,6 +337,7 @@ function resetBatch(tx) {
       layout: studio.layout,
       sources: studio.model.sources,
       voices: studio.model.voices,
+      laneSources: studio.model.laneSources ?? null,
       pack: studio.model.pack,
       dropped: studio.model.dropped,
       outside: studio.model.outside,
@@ -262,10 +394,6 @@ function finishIndex(tx) {
 
 function restoreView(tx) {
   const view = tx.view;
-  if (tx.preserveEdits) {
-    studio.edit.clear();
-    for (const uid of tx.preserveEdits) studio.edit.add(uid);
-  }
   studio.scale = view.scale;
   studio.ox = view.ox;
   studio.oy = view.oy;
@@ -286,9 +414,11 @@ function restoreView(tx) {
   const chosen = tx.selection.filter((id) => studio.byUid.has(id));
   const target = studio.byUid.get(chosen[0]);
   studio.clock =
-    tx.target == null && !view.started
-      ? 0
-      : clamp((tx.target ?? view.at) + (studio.model.delay || 0) / 20, 0, studio.duration);
+    tx.paste && target
+      ? target.t / studio.tps
+      : tx.target == null && !view.started
+        ? 0
+        : clamp((tx.target ?? view.at) + (studio.model.delay || 0) / studio.tps, 0, studio.duration);
   studio.started = studio.clock > 0;
   if (target) {
     centerOn(target.cell, false);
@@ -305,24 +435,24 @@ function abortReflow() {
   if (!studio.reflow) return;
   studio.reflow.terminate();
   studio.reflow = null;
+  studio.reflowKind = null;
+  studio.reflowLayout = null;
   $('busyEdit').close();
+  $('layout').value = studio.layout;
+  refreshExportControls();
   historyUI();
 }
 
-function reroute(op, direction, commit) {
-  replayChange(op, direction, commit);
-}
-
-function changeStructure(name, plus, minus) {
+function changeStructure(name, plus, minus, pasteTimes = undefined) {
   const op = {
     name,
     plus,
     minus,
+    pasteTimes,
     nextUid: plus.length && !minus.length ? studio.nextUid + plus.length : undefined,
   };
-  reroute(op, 2, () => {
-    studio.past.push(op);
-    studio.future = [];
+  replayChange(op, 2, () => {
+    pushHistory(op);
   });
 }
 
@@ -370,19 +500,7 @@ function applyVoices(op, direction) {
   }
   studio.stripKey = '';
   historyUI();
-  for (const bin of studio.railBins) bin.count = 0;
-  for (const n of studio.events) {
-    const bin =
-      studio.railBins[
-        clamp(
-          Math.floor((n.t / 20 / studio.duration) * studio.railBins.length),
-          0,
-          studio.railBins.length - 1,
-        )
-      ];
-    bin.count++;
-    bin.color = INST_META[n.key].color;
-  }
+  rebuildRailBins();
   if (op.batch) {
     showMulti(new Set(op.ids));
     const anchor = studio.byUid.get(op.rows[0][0]);
@@ -413,8 +531,7 @@ function recordVoices(notes, update, batch = true) {
     return;
   }
   const op = { rows, batch, ids: notes.map((n) => n.uid) };
-  studio.past.push(op);
-  studio.future = [];
+  pushHistory(op);
   applyVoices(op, 2);
 }
 
@@ -438,7 +555,7 @@ function stepHistory(from, to, idxVal) {
       commit();
       historyUI();
     }
-  } else reroute(op, idxVal, commit);
+  } else replayChange(op, idxVal, commit);
 }
 
 export function bindHistory() {

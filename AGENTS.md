@@ -39,21 +39,21 @@ CI 在 Node 26 上跑 `npm run check`、`build:web`、`verify:litematic` 与 `re
 
 ## 目录地图
 
-| 路径               | 说明                                                                                                                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `web/`             | `app.js`、`index.html`、`style.css` 与 `worker.ts`。`scripts/build-web.mjs` 打包，`scripts/verify-web.cjs` 验证，`scripts/deploy-web.mjs` 发布。生成物 `out/web/index.html`、`out/MusicboxMC-web-source.tar.gz` 与 `out/web-check/` 不提交。            |
-| `src/core/`        | 纯逻辑，不依赖 Electron：`midi` `layout` `palette` `litematic` `nbt` `tempo` `command`                                                                                                                                                                  |
-| `src/main/`        | 主进程：`service`（桌面 API）、`pipeline` 和 `summary`（双端共享）、`generate`、`analyze`、`messages`（错误码→中文）、`index`（窗口与 IPC）                                                                                                             |
-| `src/preload/`     | `contextBridge`，渲染层唯一入口                                                                                                                                                                                                                         |
-| `src/renderer/`    | 界面：`app.js`（主流程与交互）、`state.js`（共享状态）、`audition.js`（试听）、`preview.js` / `previewGeometry.js` / `blocks.js`（画布与图例）、`warningText.js`、`resourcepack.js`、`devmode.js`、`styles.css`、`index.html`                           |
-| `assets/`          | 应用图标 `icon.png` 与钢琴资源包                                                                                                                                                                                                                        |
-| `scripts/`         | `copy-assets.mjs`、`cli.ts`、`check-piano-pack.mjs`、`smoke-ipc.cjs`、`verify-ui.cjs`、`verify-about.cjs`、`verify-litematic-java.ts`、`serve-renderer.cjs`                                                                                             |
-| `test/`            | vitest；`fixtures/` 有 `.mid`、`.litematic` 与 Java 校验器                                                                                                                                                                                              |
-| `docs/`            | `README.md` 是索引，`product-goals.md` 是产品与推广目标，`status.md` 是当前状态，`known-issues.md` 是现行问题和限制。`logic-guide.md` 说明功能逻辑，`constants.md` 汇总常量。另含架构、红石模型、多乐器、litematic 格式、命令播放、英文入口与发布日志。 |
-| `.github/`         | GitHub 工作流、模板、贡献指南、行为准则和安全策略                                                                                                                                                                                                       |
-| `.opencodereview/` | 按路径的代码审查规则（`ocr review` 使用）                                                                                                                                                                                                               |
-| `dist/` `release/` | **生成物，勿手改**                                                                                                                                                                                                                                      |
-| `out/`             | 本地工作目录，已 gitignore，**勿提交**                                                                                                                                                                                                                  |
+| 路径               | 说明                                                                                                                                                                                                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web/`             | `worker.ts`（生成与编辑 Worker）与 `signal.ts`（红石模拟 Worker）。`scripts/build-web.mjs` 打包，`scripts/verify-web.cjs` 验证，`scripts/deploy-web.mjs` 发布。生成物 `out/web/index.html`、`out/MusicboxMC-web-source.tar.gz` 与 `out/web-check/` 不提交。 |
+| `src/core/`        | 纯逻辑，不依赖 Electron：`midi` `layout` `palette` `litematic` `nbt` `tempo` `command` `editor` `sim`                                                                                                                                                       |
+| `src/main/`        | 主进程：`service`（桌面 API）、`pipeline` 和 `summary`（双端共享）、`editor`（编辑索引）、`generate`、`analyze`、`messages`（错误码→中文）、`index`（窗口与 IPC）                                                                                           |
+| `src/preload/`     | `contextBridge`，渲染层唯一入口                                                                                                                                                                                                                             |
+| `src/renderer/`    | 双端共用 Studio 界面：`app.js`、`index.html`、`styles.css`、`devmode.js`、`instruments.js`、`pitch.js`、`warningText.js` 与 `studio/*.js`（画布、试听、混音、检查、铅笔、红石线、工程与纯逻辑辅助模块）                                                     |
+| `assets/`          | 应用图标 `icon.png`、钢琴资源包及 `audition/` 试听采样                                                                                                                                                                                                      |
+| `scripts/`         | `copy-assets.mjs`、`cli.ts`、`check-piano-pack.mjs`、`smoke-ipc.cjs`、`verify-ui.cjs`、`verify-about.cjs`、`verify-litematic-java.ts`、`serve-renderer.cjs`                                                                                                 |
+| `test/`            | vitest；`fixtures/` 有 `.mid`、`.litematic` 与 Java 校验器                                                                                                                                                                                                  |
+| `docs/`            | `README.md` 是索引，`product-goals.md` 是产品与推广目标，`status.md` 是当前状态，`known-issues.md` 是现行问题和限制。`logic-guide.md` 说明功能逻辑，`constants.md` 汇总常量。另含架构、红石模型、多乐器、litematic 格式、命令播放、英文入口与发布日志。     |
+| `.github/`         | GitHub 工作流、模板、贡献指南、行为准则和安全策略                                                                                                                                                                                                           |
+| `.opencodereview/` | 按路径的代码审查规则（`ocr review` 使用）                                                                                                                                                                                                                   |
+| `dist/` `release/` | **生成物，勿手改**                                                                                                                                                                                                                                          |
+| `out/`             | 本地工作目录，已 gitignore，**勿提交**                                                                                                                                                                                                                      |
 
 ## 代码约定
 
@@ -122,10 +122,10 @@ CI 在 Node 26 上跑 `npm run check`、`build:web`、`verify:litematic` 与 `re
 17. **MUST** 命令播放对所有映射音符使用 Java 1.20.4 的音符盒倍率 `2 ** ((note - 12) / 12)`。本项目将 `basedrum/snare/hat` 写为 `note=0`，相应的命令倍率必须是 `0.5`。
 18. **MUST** 多轨取电完成后按完整布局重算红石粉方向。同一宿主的所有取电点都必须保留连接。只从电路层的红石粉取电；落点与后续首段补齐共用传输预算，横向分支无续电中继器时还需计算第一组的分支深度。石顶粉与任何相邻低一层的红石粉之间须留出绝缘距离或用实体方块阻断台阶连线。包含补齐和走廊的借电轨道必须比独立布线方块少。导出回归要分别激活独立入口，只有其本轨和取电支路应触发。
 19. **MUST** 红石与命令方块共用已整曲移调的旋律音高，在乐器自动八度适配前应用一次半音偏移。通道 9 保留原 MIDI 键号。配置页的超音域数量按已选音轨及乐器模式汇总，统计自动八度适配后仍需处理的音符，并与导出一致。
-20. **MUST** 试听复用实际生成结果。红石逐音使用已摆放的音高、音色和同一和弦的触发刻，命令方块复用编译后的音高与播放刻。更改配置或离开检查页应停止旧试听。原版采样接口只接受固定乐器键，并校验资源索引给出的字节大小和哈希。
+20. **MUST** 试听复用实际生成结果。红石逐音使用已摆放的音高、音色和同一和弦的触发刻，命令方块复用编译后的音高与播放刻。更改配置或离开检查页应停止旧试听。双端试听只使用 `assets/audition/` 下固定的 16 个原版与 5 个钢琴 MP3，构建时校验大小和哈希。更换钢琴资源包的音频时同步更新试听 MP3。
 
 21. **MUST** 网页和桌面共用 `prepareSong` 和 `serializeLitematic`，只在文件读写和 gzip 层分开。网页的选曲、选轨或选项变化时终止旧任务、停止试听、撤销旧下载地址，忽略旧任务回复。手动乐器方案在自动合并时必须保留。
-22. **MUST** 网页构建只内嵌列明的样曲、资源包和浏览器构建源码，不得打包个人 MIDI、部署配置或整个工作目录。网页禁止上传用户乐谱。
+22. **MUST** 网页构建只内嵌列明的样曲、试听采样、资源包和浏览器构建源码，不得打包个人 MIDI、部署配置或整个工作目录。网页禁止上传用户乐谱。
 
 23. **MUST** 自动接线只连接独立主线，避开取电行放主干中继器，支路补偿后各入口同刻通断。额外延迟计入试听、实际触发刻和总时长。启动区（-3）、注释区（-2）和电路区域不得重叠。关闭自动接线应保留原入口与时序。
 
@@ -134,6 +134,16 @@ CI 在 Node 26 上跑 `npm run check`、`build:web`、`verify:litematic` 与 `re
 25. **NEVER** 在界面中写过细的功能/实现描述，也不要为常规识别用贴图增加「更换材质」入口或来源说明。操作提示保持简洁短句，内置贴图与默认能力无需写任何额外说明。
     - 错误：`按住空格拖动画布 · 点按空格播放/暂停 · 点击顶部坐标尺跳进度` → 正确：`拖动平移　滚轮缩放　点击方块编辑`
     - 错误：`已内置 23 种真实原版方块材质（来自 1.21.8.jar）` → 正确：不写任何东西
+
+26. **MUST** 每次任务完成后，用通俗易懂的中文逐条汇报所有实际改动，说明改了什么、大致如何实现以及对用户和现有功能的影响。未经用户明确要求的额外改动、隐式行为、替代或降级方案也必须如实说明；未完成、未验证或存在限制的事项必须明确列出。**NEVER** 省略、隐瞒实际行为，或仅以测试通过、功能完成等笼统结论代替具体汇报。
+
+27. **MUST** 中继器改档可改变播放顺序。保留生成任务返回的方块索引和原谱音符编号，撤销命中缓存时禁止按新顺序重编号。结构撤销与重做应保留当前作者、试听开关和自动跟随选择。导出回归需比较实际方块属性、音色与底座。
+
+28. **MUST** 自绘线的取电关系覆盖自动延伸的电路层红石粉。删除时沿实际取电关系递归统计依赖线与音符。需做信号模拟的电路，快速页、编辑器和检查弹窗都要等本次模拟完成才允许导出，异常须提示。
+
+29. **MUST** 试听、时间轴和编辑位置按当前工程的基准 TPS 换算。混音和单轨试听按正在预览的配置换算。红石一档固定为 2 游戏刻，石质按钮保持 20 游戏刻。回归见 `test/studioIntegrity.test.ts`。
+
+30. **MUST** 改档后切换布线按受控音符编号重新定位中继器，逐音核对扣除公共启动延迟后的实际触发刻。新布局无法保留单独档位时可将改档效果计入谱面，撤销需恢复旧档位。自绘线粘贴按实际发声时刻保留间隔，分别扣除各目标线当前的启动延迟。保存重开和投影回读见 `test/studioIntegrity.test.ts`。
 
 ## 常见故障
 

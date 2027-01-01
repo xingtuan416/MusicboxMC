@@ -15,7 +15,7 @@
   </head>
   <body class="quick empty">
     <header>
-      <button id="return" class="bare" hidden>← 返回</button>
+      <button id="return" class="bare" hidden aria-label="返回">← <span>返回</span></button>
       <div class="row logo">
         <img class="brand-icon" alt="" src="./icon.png" hidden /><svg
           class="brandSvg"
@@ -77,13 +77,6 @@
         ><button class="ic" id="closeSettings" data-i="close" aria-label="关闭"></button>
       </div>
       <div class="mixscroll">
-        <div class="preferenceRow">
-          <div>
-            <b>试听音色</b>
-            <p id="soundStatus">离线合成音色</p>
-          </div>
-          <button id="requestSamples" hidden>加载原版音色</button>
-        </div>
         <div class="preferenceRow">
           <div>
             <b>钢琴资源包</b>
@@ -161,6 +154,7 @@
           </svg>
         </div>
         <h1>把音乐带进我的世界</h1>
+        <p class="platformBadge">Minecraft Java 版 · Litematica 投影</p>
         <p id="introGuide">
           MIDI 是记录音符和节奏的电子乐谱。<button id="findScore" class="link" aria-haspopup="dialog">
             去哪找？
@@ -173,8 +167,8 @@
             <span class="dropIco" data-i="folder" aria-hidden="true"></span>
             <b>点击选择乐谱</b>
             <small
-              ><span id="dragAction">也可拖入</span><span id="touchAction">支持</span> .mid 或 .midi
-              文件</small
+              ><span id="dragAction">也可拖入</span><span id="touchAction">支持</span> .mid、.midi 或
+              .musicbox 文件</small
             >
           </button>
         </div>
@@ -199,6 +193,10 @@
               <div id="waveTip" hidden></div>
             </div>
             <time id="quickTime" class="mono">00:00</time>
+            <div class="quickVol" aria-label="音量控制">
+              <button id="quickMute" class="ic" data-i="sound" title="静音" aria-label="静音"></button>
+              <input id="quickVolume" type="range" min="0" max="100" value="55" aria-label="音量" />
+            </div>
           </div>
 
           <button id="reportBtn" type="button" class="reportBar">
@@ -229,7 +227,6 @@
               <path d="m4 15 12-12a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1zM14 5l5 5M4 15l5 5" /></svg
             >新建空白乐谱
           </button>
-          <button type="button" id="openProject" class="bare" data-i="folder">打开工程</button>
           <button type="button" id="saveQuickProject" class="bare" data-i="save" title="保存工程 (Ctrl+S)">
             保存工程
           </button>
@@ -270,7 +267,7 @@
               class="ic on"
               id="select"
               data-i="select"
-              title="选择 (V) · 双击调音，拖动空白框选"
+              title="选择 (V) · 选中音符可拖动，Alt 复制，Shift 锁轴，双击或右键调音"
               aria-label="选择"
               aria-pressed="true"
             ></button>
@@ -278,7 +275,7 @@
               class="ic"
               id="marquee"
               aria-label="框选"
-              title="框选音符盒 (M) · Shift 拖动加选"
+              title="框选音符盒 (M) · Shift 加选，拖动选区移动，右键编辑"
               aria-pressed="false"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -289,7 +286,7 @@
             <button
               id="pencil"
               class="ic"
-              title="铅笔 (B) · 添加音符盒"
+              title="铅笔 (B) · 添加音符盒，1–4 切换续写间隔，Alt 插入时间"
               aria-label="铅笔"
               aria-pressed="false"
             >
@@ -300,7 +297,7 @@
             <button
               id="wire"
               class="ic"
-              title="红石线 (W) · 拖动绘制红石线或扩出新主线"
+              title="红石线 (W) · 从金块或亮起红石线起笔拖动，自动补中继器"
               aria-label="红石线"
               aria-pressed="false"
             >
@@ -362,6 +359,7 @@
           <div id="canvasMenu" popover="auto" role="group" aria-label="画布操作">
             <button class="bare" id="menuPaste">粘贴到播放头<kbd>Ctrl V</kbd></button>
             <button class="bare" id="menuAll">全选音符<kbd>Ctrl A</kbd></button>
+            <button class="bare" id="menuDeleteWire" hidden>删除此红石线<kbd>Del</kbd></button>
           </div>
           <canvas id="lift" hidden></canvas>
           <div id="inkTip" hidden></div>
@@ -411,7 +409,9 @@
         </div>
 
         <div class="strip">
-          <span class="lg" id="toolHint">拖动空白框选　双击调音　右键菜单</span>
+          <span class="lg" id="toolHint"
+            >选中音符可拖动（Alt 复制 / Shift 锁轴）　双击或右键调音　拖动空白框选</span
+          >
           <div class="grow"></div>
           <span id="coords" class="mono"></span><button id="pulseInfo" class="bare"></button>
         </div>
@@ -445,7 +445,7 @@
             <b class="ovTitle">时间线</b>
             <small id="bpm" class="mono"></small>
             <div class="grow"></div>
-            <small>拖动播放头定位　·　空格暂停</small>
+            <small>拖动播放头定位<span class="desktopHint">　·　空格暂停</span></small>
           </div>
           <div id="scrub">
             <canvas id="map"></canvas>
@@ -458,6 +458,7 @@
         <div class="row" id="sidehead">
           <b id="sideTitle" class="grow">投影概览</b>
           <button class="bare" id="back" hidden>返回概览　×</button>
+          <button type="button" class="bare" id="mobileAsideToggle" aria-expanded="true">收起 ▾</button>
         </div>
 
         <div id="batch" hidden>
@@ -481,8 +482,7 @@
             </div>
             <div class="row">
               <h3 class="grow">移动</h3>
-              <button id="earlier" title="提前 0.1 秒 (Alt+←)">← 0.1 秒</button
-              ><button id="later" title="延后 0.1 秒 (Alt+→)">0.1 秒 →</button>
+              <button id="earlier">提前</button><button id="later">延后</button>
             </div>
             <div class="row">
               <button class="wide" id="batchListen" data-i="sound">试听选段</button
@@ -525,7 +525,6 @@
             <div class="field"><span>方块总数</span><b id="blocks" class="mono"></b></div>
             <div class="field"><span>启动方式</span><b id="launchMode">单按钮</b></div>
             <div class="field" id="delayRow" hidden><span>接线延迟</span><b id="delaySeconds"></b></div>
-            <button class="wide" id="jumpStart" data-i="pin">定位启动按钮</button>
           </section>
 
           <section>
@@ -544,14 +543,6 @@
             </div>
             <div id="trackList"></div>
           </section>
-
-          <details id="guide">
-            <summary>使用说明与快捷键</summary>
-            <p>
-              单击试听，双击调音，右键打开菜单。拖动空白处框选，按住空格或中键拖动画布。按 E 擦除音符盒，Ctrl
-              + Z 撤销。
-            </p>
-          </details>
         </div>
 
         <div id="inspect" hidden>
@@ -697,7 +688,7 @@
           </div>
           <div class="mixItem">
             <input id="sample" type="checkbox" />
-            <label for="sample">钢琴采样</label>
+            <label for="sample">模拟钢琴资源包</label>
           </div>
         </div>
 
@@ -708,7 +699,7 @@
           <button type="button" id="clearVoices">恢复推荐</button>
         </div>
         <div id="mixRows"></div>
-        <p id="mixHelp">点击 ▶ 单独试听该轨。手动指定的乐器优先于整体方案。</p>
+        <p id="mixHelp">点击 ▶ 单轨试听；手动指定的乐器优先于整体方案。</p>
       </div>
 
       <div class="mixscroll" id="prefPane" hidden>
@@ -754,17 +745,17 @@
             <input type="checkbox" id="autoWire" />
           </div>
           <p id="wireHint">使用一个石质按钮同时启动各轨。</p>
-          <div class="prefRow">
-            <label for="centerLead">主旋律居中</label>
-            <input type="checkbox" id="centerLead" />
-          </div>
-          <div class="prefRow">
-            <label for="annotateLanes">添加注释牌</label>
-            <input type="checkbox" id="annotateLanes" />
-          </div>
 
           <details>
             <summary>高级布线</summary>
+            <div class="prefRow">
+              <label for="centerLead">主旋律居中</label>
+              <input type="checkbox" id="centerLead" />
+            </div>
+            <div class="prefRow">
+              <label for="annotateLanes">添加注释牌</label>
+              <input type="checkbox" id="annotateLanes" />
+            </div>
             <div class="prefRow">
               <label for="laneSharing">稀疏轨道共享线路</label>
               <input type="checkbox" id="laneSharing" />
@@ -801,14 +792,18 @@
             <option value="drop">跳过超域音</option>
           </select>
         </div>
-        <div class="prefRow">
-          <label for="baseTps">基准 TPS</label>
-          <input id="baseTps" type="number" min="1" max="100" />
-        </div>
-        <div class="prefRow">
-          <label for="author">投影作者</label>
-          <input id="author" maxlength="80" placeholder="MusicboxMC" />
-        </div>
+        <details id="exportAdvanced">
+          <summary>高级设置</summary>
+          <div class="prefRow">
+            <label for="baseTps">基准 TPS</label>
+            <input id="baseTps" type="number" min="1" max="100" />
+          </div>
+          <p id="tpsWarning" class="tpsWarn" hidden></p>
+          <div class="prefRow secondaryRow">
+            <label for="author">投影作者</label>
+            <input id="author" maxlength="80" placeholder="MusicboxMC" />
+          </div>
+        </details>
 
         <button type="button" id="resetPrefs" class="bare">恢复默认设置</button>
       </div>
@@ -833,16 +828,17 @@
         <ol>
           <li>
             <b>放好投影文件</b>
-            <p>
-              把下载的 .litematic 放进当前游戏目录的
-              <code>schematics</code> 文件夹。开启版本隔离时，请用对应版本的目录。
+            <p id="stepPlace">
+              把 .litematic 放进游戏目录的
+              <code>schematics</code> 文件夹；开启版本隔离时，放到对应版本的目录（如
+              <code>.minecraft/versions/&lt;版本&gt;/schematics</code>）。
             </p>
           </li>
           <li>
-            <b>在世界里搭建</b>
+            <b>加载投影并搭建或粘贴</b>
             <p>
-              用装有 Litematica 的 Java 版进入世界。默认按
-              M，选择「加载原理图」，找到文件并放置。投影只是轮廓，还要照着搭建，或在有权限的创造世界里粘贴。
+              使用装有 Litematica 与前置模组 MaLiLib 的 Minecraft Java 版进世界。按 M
+              →「加载原理图」放置后只是虚影轮廓，需照着建造或在创造模式粘贴出真实方块。
             </p>
           </li>
           <li>
@@ -850,9 +846,36 @@
             <p id="stepTip"></p>
           </li>
         </ol>
-        <p id="stepPack" hidden>这首曲子使用扩展钢琴，建议在游戏中启用配套资源包。</p>
+        <p id="stepPack" hidden>
+          此曲使用扩展钢琴：请把钢琴资源包放入 <code>resourcepacks</code> 并启用；切回原版乐器曲目时请关闭。
+        </p>
+        <details id="stepDetails">
+          <summary>创造粘贴步骤与注意事项</summary>
+          <ul>
+            <li><b>环境要求</b>：Minecraft Java 版，需同时安装 Litematica 与 MaLiLib。</li>
+            <li>
+              <b>创造模式粘贴</b>：手持木棍，按住 Ctrl 滚轮切到「在世界中粘贴原理图」；按
+              <code>M + C</code> 在热键里绑定 <code>executeOperation</code>，对准虚影按下即可粘贴真实方块。
+            </li>
+            <li>
+              <b>放置与播放</b>：音符盒正上方必须保持空气；长曲播放时跟随亮起的红石移动以保持前方区块加载。
+            </li>
+            <li>
+              <b>资源包切换</b>：仅扩展钢琴曲目需要启用
+              <code>musicboxmc-piano-pack-1.20.4.zip</code>，听原版乐器曲目时请关闭。
+            </li>
+          </ul>
+        </details>
       </div>
       <div class="mixfoot">
+        <a
+          id="stepsPack"
+          class="bare packLink"
+          download="musicboxmc-piano-pack-1.20.4.zip"
+          hidden
+          data-i="download"
+          >下载钢琴资源包</a
+        >
         <button id="showSaved" hidden data-i="folder">打开所在文件夹</button
         ><button id="stepsDone" class="gold">知道了</button>
       </div>
@@ -869,15 +892,17 @@
       </div>
       <div class="audioBody">
         <p id="audioReason">MP3 是录音，音符盒需要记录音符和节奏的乐谱。<br />请选择 .mid 或 .midi 文件。</p>
-        <h3>试试在浏览器或 MidiShow 搜索</h3>
-        <div id="scoreTerms"></div>
+        <div id="audioSearchWrap">
+          <h3>试试在浏览器或 MidiShow 搜索</h3>
+          <div id="scoreTerms"></div>
+        </div>
         <p id="copyStatus" role="status">想听鼓点和伴奏，优先试试「多轨」。</p>
       </div>
       <div class="row mt14">
         <button class="bare" id="audioBack">返回</button>
-        <button class="gold" id="pickMidiInstead">选择 MIDI 文件</button>
+        <button class="gold" id="pickMidiInstead">选择 MIDI 或工程文件</button>
       </div>
-      <input id="midiOnly" type="file" accept=".mid,.midi" hidden />
+      <input id="midiOnly" type="file" accept=".mid,.midi,.musicbox" hidden />
     </dialog>
     <dialog id="review" class="modal reviewModal">
       <div class="mixhead">
@@ -889,7 +914,12 @@
       </div>
       <div class="mixscroll" id="issues"></div>
       <div class="mixfoot">
-        <a id="reviewPack" class="bare packLink" download="MusicboxMC-piano.zip" hidden data-i="download"
+        <a
+          id="reviewPack"
+          class="bare packLink"
+          download="musicboxmc-piano-pack-1.20.4.zip"
+          hidden
+          data-i="download"
           >下载钢琴资源包</a
         >
         <div class="mixbuttons">
@@ -908,7 +938,12 @@
       </div>
       <p id="message"></p>
       <div class="row mt14">
-        <a class="bare packLink" id="pack" download="MusicboxMC-piano.zip" hidden data-i="download"
+        <a
+          class="bare packLink"
+          id="pack"
+          download="musicboxmc-piano-pack-1.20.4.zip"
+          hidden
+          data-i="download"
           >下载钢琴资源包</a
         >
         <div class="grow"></div>

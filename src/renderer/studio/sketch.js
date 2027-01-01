@@ -51,6 +51,7 @@ function newSketch() {
     studio.spacing = 1;
     studio.customWires = [];
     studio.repeaterEdits = new Map();
+    studio.docId++;
     studio.file = new File([], '未命名乐谱.mid');
     studio.model = blankModel();
     simpleMode(false);
@@ -73,7 +74,7 @@ function syncSketch(penRows) {
   if (empty) {
     const canExport = Boolean(studio.customWires?.length && studio.worker);
     $('play').disabled = true;
-    $('export').disabled = $('quickExport').disabled = !canExport;
+    $('quickPlay').disabled = true;
     $('state').textContent = canExport ? '已绘制红石线 · 等待音符' : '空白乐谱';
     $('time').textContent = '00:00.0';
     $('duration').textContent = '';

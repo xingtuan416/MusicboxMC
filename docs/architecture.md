@@ -14,6 +14,8 @@ src/
 │   ├── palette/      MIDI track -> instrument, pitch -> note value, block choices
 │   ├── layout/       SongModel   -> redstone circuit (placements)
 │   ├── command/      SongModel   -> command-block player (alternative backend)
+│   ├── editor/       score edits, custom wires, repeaters and signal checks
+│   ├── sim/          redstone propagation and note triggers
 │   ├── nbt/          NBT tag model, big-endian reader/writer
 │   └── litematic/    placements  -> .litematic bytes (region packing, gzip)
 ├── main/         Electron main process: file dialogs, IPC handlers, orchestration
@@ -58,11 +60,17 @@ RegionData[]                    { position, size, blocks[], tileEntities[] }
 .litematic (gzip)
 ```
 
-`src/main/service.ts` exposes the desktop API. `analyze.ts` reads the file and calls the shared metadata code in `summary.ts`. `generate.ts` handles Node file I/O, measurement, recommendation and compression. The desktop worker can reuse a checked layout when the file revision and options match. A native save dialog authorizes the exact destination.
+### Studio on desktop and web
 
-Both frontends call `prepareSong` in `src/main/pipeline.ts`. It returns diagnostics, audition events and a deferred encoder producing raw NBT bytes. `src/core/litematic/serialize.ts` shares the palette, indexing, bit packing and Modified UTF-8 writer. Node uses zlib. The web worker uses CompressionStream.
+Both apps use `src/renderer/app.js` and `src/renderer/studio/`. The renderer manages local files, project state, playback and worker lifetimes. `web/worker.ts` calls `prepareEditor` in `src/main/editor.ts`, which uses `prepareSong` in `src/main/pipeline.ts` for MIDI generation. Both platforms serialize with `src/core/litematic/serialize.ts` and compress in the worker with `CompressionStream('gzip')`. The browser downloads the result. Electron saves it through the preload bridge and a native dialog.
 
-`web/app.js` controls the standalone browser UI. `web/worker.ts` receives one File and one option snapshot per calculation. Changing either terminates the old worker, stops playback and revokes the download URL. The worker returns a compressed Blob and lightweight summaries. Vite bundles the two browser entry points into `out/web/index.html` with local samples and notices. See [web deployment](web.md).
+For redstone circuits with a start button and notes, `web/signal.ts` runs `src/core/editor/signal.ts`. The renderer compares actual trigger ticks and coordinates with the score before enabling export. See [redstone simulation](redstone-model.md#the-redstone-simulator).
+
+`scripts/build-workers.mjs` bundles both workers with Vite. The desktop build stages assets and workers using `scripts/dist-manifest.cjs`. The web build also bundles the UI and embeds the demo, 21 audition samples, piano pack, notices and browser source archive in `out/web/index.html`. See [web deployment](web.md).
+
+### Desktop IPC generation
+
+`src/main/service.ts` also exposes a Node generation path used by the IPC smoke tests. `analyze.ts` reads metadata through `summary.ts`. `generate.ts` handles file I/O, measurement, recommendation and zlib compression. The Node worker can reuse a checked layout when the file revision and options match.
 
 ## Module responsibilities
 
@@ -76,8 +84,8 @@ Both frontends call `prepareSong` in `src/main/pipeline.ts`. It returns diagnost
 | `core/nbt`       | the tag model and binary encoding                                           | what the tags mean             |
 | `core/litematic` | region packing, bit arrays, the `.litematic` schema                         | circuit design                 |
 | `main`           | desktop dialogs, IPC, file access and shared generation planning            | DOM interaction                |
-| `web`            | local file selection, worker lifecycle, audition and browser downloads      | remote file processing         |
-| `renderer`       | presentation and parameter collection                                       | any generation logic           |
+| `web`            | generation, editing, gzip and signal simulation workers                     | DOM interaction                |
+| `renderer`       | Studio UI, project state, worker lifecycle, audition and downloads          | circuit layout algorithms      |
 
 ## Where to change what
 

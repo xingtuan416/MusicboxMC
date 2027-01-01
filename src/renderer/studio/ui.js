@@ -10,7 +10,14 @@ const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 
 const keyOf = (x, z) => x + ',' + z;
 
-const stamp = (s) => String(Math.floor(s / 60)).padStart(2, '0') + ':' + (s % 60).toFixed(1).padStart(4, '0');
+const stamp = (s) => {
+  const digits = studio.tps === 20 ? 1 : 2;
+  const unit = 10 ** digits;
+  const rounded = Math.round(s * unit);
+  const minutes = Math.floor(rounded / (60 * unit));
+  const seconds = (rounded % (60 * unit)) / unit;
+  return String(minutes).padStart(2, '0') + ':' + seconds.toFixed(digits).padStart(3 + digits, '0');
+};
 
 const mm = (s) =>
   String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
@@ -58,10 +65,12 @@ const lift = $('lift');
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
+const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+
 function pitchName(n) {
   const def = studio.model?.defs?.[n.key];
   const m = (def?.anchorMidi ?? 54) + n.n;
-  return 'C C♯ D D♯ E F F♯ G G♯ A A♯ B'.split(' ')[m % 12] + (Math.floor(m / 12) - 1);
+  return NOTE_NAMES[m % 12] + (Math.floor(m / 12) - 1);
 }
 
 export function renderKeys(keys, active, label, pick) {

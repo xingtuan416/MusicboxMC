@@ -23,7 +23,9 @@
   <a href="https://xingtuan.dpdns.org/app/"><strong>Try the web app</strong></a> · <a href="https://xingtuan.dpdns.org/">xingtuan.dpdns.org</a> (Chinese)
 </p>
 
-![The MusicboxMC interface](images/interface.png)
+![The built-in demo in MusicboxMC](images/interface.png)
+
+Version 0.5.2 adds offline audition with 21 bundled samples and prompts before closing unsaved projects. See the [changelog](CHANGELOG.md) for details.
 
 MusicboxMC reads a MIDI file, compiles it into a redstone circuit, and writes that
 circuit as a Litematica `.litematic` schematic. With automatic wiring (enabled by default), paste the structure and press the stone
@@ -39,17 +41,18 @@ of a song.
 
 [Open MusicboxMC in your browser](https://xingtuan.dpdns.org/app/). Play the built-in 95-note example or choose a MIDI file. Select tracks and download the resulting schematic. Processing runs locally. Automatic wiring and synchronized track pacing are enabled by default. A phone can create the file. Playback requires Minecraft Java Edition and Litematica. Bedrock output is unavailable. [Sample MIDI](../test/fixtures/redstone-overture.mid) · [Web instructions in Chinese](web.md)
 
-Windows v0.5.0 includes a demo, transposition, pre-export audition, automatic wiring and synchronized track pacing. Use the stone button on the gold block to start playback. Keep the playing area loaded.
+Since v0.5.1, the desktop and browser apps share a circuit editor. You can start with a blank score, edit a MIDI arrangement, or reopen a `.musicbox` project on either platform.
 
 ## Download
 
-Windows x64. Grab either file from the
+Choose a Windows x64 package or the offline web app from the
 [latest release](https://github.com/xingtuan416/MusicboxMC/releases/latest).
 
 | File                                     | What it is                                                                      |
 | ---------------------------------------- | ------------------------------------------------------------------------------- |
 | `MusicboxMC-Setup-<version>-win-x64.exe` | Installer. Choose a directory, get Start menu and desktop shortcuts.            |
 | `MusicboxMC-<version>-win-x64.zip`       | Unzip and run `MusicboxMC.exe`. Preferences use the system user data directory. |
+| `MusicboxMC-<version>-web.zip`           | Extract the ZIP and open `index.html` in a modern browser.                      |
 
 `<version>` is the latest release; the exact filenames are on the Releases page.
 
@@ -66,33 +69,21 @@ what it generates.
 
 ## Quick start
 
-1. **Import.** Open the app and pick a `.mid` or `.midi` file. It shows the tempo,
-   time signature, track list and note count straight away.
-2. **Adjust.** Most songs need nothing changed. The settings that matter are `dMax`
-   — how wide one chord column may be — and what to do with notes outside the
-   covered range.
-3. **Check, then generate.** Open **Check results** to preview the wiring and review warnings.
-   The X and Z rulers use schematic coordinates. Drag or hold Shift while scrolling to pan,
-   and use the zoom slider to adjust cell size. When you click **Generate** without a selected
-   location, the system Save As dialog asks where to write the file.
+1. **Start a score.** Try the demo (试试样曲), open a `.mid`, `.midi` or `.musicbox` file, or start a blank score (新建空白乐谱).
+2. **Listen and edit.** Change instruments and transposition under 音轨与乐器. Adjust wiring under 生成设置. Open the circuit editor (查看和编辑电路) to move notes. Use B to add notes, E to erase and W to draw wires. Right-click a repeater to change its delay.
+3. **Save or export.** Save a `.musicbox` project (保存工程) to continue editing later. Export a `.litematic` schematic (导出投影) for Minecraft. Review any warnings and use 定位 to jump to a marked block.
 
-   ![The redstone wiring view](images/preview.png)
+   ![The demo circuit, start button and timeline](images/preview.png)
 
-4. **Paste.** Put the `.litematic` in `.minecraft/schematics/`, load it with
-   Litematica in game and follow the start instructions on the result screen. Toggle automatic wiring under Redstone Layout when you need manual inputs. For command playback, enable command blocks and press Start / Restart.
+4. **Build and play.** Put the `.litematic` in the instance's `schematics` folder and load it with Litematica. Build the circuit from the projection, or paste the blocks in a creative world where you have permission. Press the stone button on the gold block. If you disabled automatic wiring, power all listed inputs on the same game tick. For command playback, enable command blocks and press Start / Restart.
    If you changed the base TPS, run the `/tick rate` command shown on the result screen to keep the original tempo.
-
-If anything needs attention afterwards, the **check results** step lists it. Every
-warning that has a location carries a **locate in the wiring view** button: one click
-opens the wiring view centred on that cell, with the cell ringed — no hunting for it
-by hand.
 
 ## What it does
 
 **Automatic wiring and synchronized pacing.** Both the web app and desktop app enable automatic wiring by default, feeding all independent redstone lines from one stone button on a gold block with matched repeater delays. Disable it to keep separate manual inputs. Long rest segments pace their dust along the shared progress of active tracks without changing musical timing.
 
 **Two redstone layouts.** Select the lateral layout or the default
-smooth-stone conveyor in the configuration step. The lateral layout fits dense
+smooth-stone conveyor under 生成设置 → 和弦排列. The lateral layout fits dense
 chords into a shorter run along X and uses more space across the tracks. The
 conveyor shares one timing repeater among all notes in a chord, trading that
 width for a longer run along X.
@@ -141,14 +132,11 @@ and three drum mappings at note 0. The full table, GM map and detection rules ar
 sample, which is the closest thing and is what tutorials usually call piano. This
 project's "piano" is the harp sample plus the companion pack's five-slot replacement.
 
-The interface has two modes:
+Choose an instrument plan under 音轨与乐器 → 乐器方案.
 
-- **Extended harp range** (default): piano and unidentified tracks use bass, guitar,
-  harp, flute and bell to reach **F#1–F#7**; other instruments stay native; tracks
-  natively using one of those five are replaced with the closest free timbre
-  (bass→didgeridoo, guitar→banjo, flute→bit, bell→chime).
-- **Native instruments**: every track follows its MIDI instrument across its own two
-  octaves; a piano track uses harp, **F#3–F#5**.
+- **Native instruments** (default, 原版乐器) use each track's MIDI instrument. Piano uses harp, **F#3–F#5**.
+- **Automatic** (智能推荐) chooses a mapping for the selected tracks. Manual instrument assignments take priority.
+- **Extended piano range** (扩展钢琴音域) uses bass, guitar, harp, flute and bell for piano and unidentified tracks to reach **F#1–F#7**. Other tracks using those slots receive substitutes (bass→didgeridoo, guitar→banjo, flute→bit, bell→chime).
 
 The percussion channel maps all 47 GM 1 drum keys by note number and uses the track
 name for keys outside that range. Other channels use GM program → track name → harp. The track step displays
@@ -159,11 +147,9 @@ samples, so the whole range sounds like a single piano. **It is optional**, and 
 schematic is identical either way. **It is not recommended in native mode**, where it
 would also replace native bass, guitar, flute and bell.
 
-The pack **ships inside the application**. A _Save (about 50 KB)_ button sits on the
-export step. The result screen also has a _Get resource pack_ button and prompts you when the song uses an outer piano slot. Put the file in
-`.minecraft/resourcepacks/` and enable it in game. It is also on the
-[release page](https://github.com/xingtuan416/MusicboxMC/releases/latest/download/MusicboxMC-piano-pack-1.20.4.zip)
-for direct download. The `v0.4.5` release asset still uses the old sound mapping.
+Use 应用设置 → 保存资源包 to save the bundled pack or
+[download the piano pack](https://github.com/xingtuan416/MusicboxMC/releases/latest/download/musicboxmc-piano-pack-1.20.4.zip).
+Put the ZIP in your instance's `resourcepacks` folder and enable it in game.
 
 `npm run resourcepack:check` validates the bundled pack. Append `-- <pack.zip>` to check a specific file for Minecraft 1.20.4 metadata and the five expected sound mappings.
 

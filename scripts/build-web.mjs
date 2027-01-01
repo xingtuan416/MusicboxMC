@@ -2,13 +2,12 @@ import { bundle, buildWorkers } from './build-workers.mjs';
 import { globSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { create } from 'tar';
 
-import { inspectPack, readZipEntries } from './check-piano-pack.mjs';
+import { pianoPackPath, readAuditionAssets } from './audition-assets.mjs';
 
 const read = (path) => readFileSync(path, 'utf8');
-const pack = readFileSync('assets/musicboxmc-piano-pack-1.20.4.zip');
-const entries = readZipEntries(pack);
-const report = inspectPack(entries);
-if (!report.complete) throw new Error('Invalid piano pack');
+const { pack, vanilla, piano, files } = readAuditionAssets();
+const encodeBank = (bank) =>
+  Object.fromEntries(Object.entries(bank).map(([key, bytes]) => [key, bytes.toString('base64')]));
 
 const [[worker, signal], app] = await Promise.all([buildWorkers(), bundle('src/renderer/app.js')]);
 // Include only the browser build inputs. No deploy scripts, personal MIDI files or local settings.
@@ -19,9 +18,11 @@ const sources = [
   'package-lock.json',
   'tsconfig.json',
   'scripts/build-web.mjs',
+  'scripts/audition-assets.mjs',
   'scripts/check-piano-pack.mjs',
   'scripts/build-workers.mjs',
-  'assets/musicboxmc-piano-pack-1.20.4.zip',
+  pianoPackPath,
+  ...files,
   'test/fixtures/redstone-overture.mid',
   'web/worker.ts',
   'web/signal.ts',
@@ -45,12 +46,8 @@ const data = {
   worker: Buffer.from(worker).toString('base64'),
   demo: readFileSync('test/fixtures/redstone-overture.mid').toString('base64'),
   pack: pack.toString('base64'),
-  piano: Object.fromEntries(
-    Object.entries(report.mappings).map(([event, { actual }]) => [
-      event.split('.').at(-1),
-      'data:audio/ogg;base64,' + entries.get('assets/minecraft/sounds/' + actual + '.ogg').toString('base64'),
-    ]),
-  ),
+  vanilla: encodeBank(vanilla),
+  piano: encodeBank(piano),
 };
 const notices = ['@tonejs/midi/LICENSE.md', 'midi-file/LICENSE.md', 'array-flatten/LICENSE']
   .map((file) => file.split('/LICENSE')[0] + '\n' + read('node_modules/' + file))

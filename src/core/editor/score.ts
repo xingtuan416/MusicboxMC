@@ -1,5 +1,6 @@
 import type { NoteEvent, SongModel } from '../midi/types';
 import { INSTRUMENTS, type NoteBlockInstrument } from '../palette/instruments';
+import { BASE_TPS, tickToSeconds } from '../tempo/tick';
 
 /** The editor stores musical ticks before the start wiring delay, never canvas coordinates. */
 export interface ScoreNote {
@@ -17,6 +18,7 @@ export function songFromScore(
   name: string,
   laneNames: readonly string[] = [],
   bpm = 120,
+  baseTps = BASE_TPS,
 ): SongModel {
   if (!score.length || score.length > MAX_SCORE_NOTES) {
     throw new Error('乐谱需包含 1 至 10 万个音符');
@@ -56,8 +58,8 @@ export function songFromScore(
       midi: 60,
       velocity: 1,
       channel: 0,
-      timeSec: tick / 20,
-      durationSec: 0.1,
+      timeSec: tickToSeconds(tick, baseTps),
+      durationSec: tickToSeconds(2, baseTps),
     });
   }
   const tracks = [...lanes.entries()]
@@ -77,7 +79,7 @@ export function songFromScore(
     tracks,
     ppq: 480,
     baseBpm,
-    durationSec: last / 20 + 0.1,
+    durationSec: tickToSeconds(last + 2, baseTps),
     timeSignature: [4, 4],
     tempos: [{ ticks: 0, timeSec: 0, bpm: baseBpm }],
   };

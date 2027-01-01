@@ -149,10 +149,14 @@ export function sliceRegions(result: LayoutResult): RegionSlice[] {
   }
 
   const groups: { lane: number; x0: number; x1: number; z0: number; z1: number; columns: Column[] }[] = [];
+  const emittedWhole = new Set<number>();
   for (const band of bands) {
     const whole = keepWhole.has(band.lane) ? merged.get(band.lane) : undefined;
     if (whole) {
-      if (!groups.includes(whole)) groups.push(whole);
+      if (!emittedWhole.has(band.lane)) {
+        emittedWhole.add(band.lane);
+        groups.push(whole);
+      }
       continue;
     }
     groups.push({

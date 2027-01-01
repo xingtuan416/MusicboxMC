@@ -23,7 +23,7 @@ const MERGE_MODE_TEXT = {
   off: '不合并',
   share: '稀疏借道',
   same: '同乐器合并',
-  force: '强制合并',
+  force: '全曲一条主线',
 };
 
 const WARN_TEXT = {
@@ -37,11 +37,11 @@ const WARN_TEXT = {
   POLYPHONY_EXCEEDED: (w) =>
     `tick ${w.tick}：量化音群 ${w.n} 个音，超过单轨同刻容量 ${w.limit}，溢出音符另行处理`,
   FORCE_MERGE_LEAD_IN: (w) =>
-    `强制合并：全曲统一启动等待 ${w.ticks} 游戏刻，峰值 ${w.peakNotes} 音；曲内相对时序不变`,
+    `全曲一条主线：全曲统一启动等待 ${w.ticks} 游戏刻，峰值 ${w.peakNotes} 音；曲内相对时序不变`,
   FORCED_STAGED_LAYOUT: (w, ctx) =>
     `乐曲第 ${ctx.seconds(w.tick)} 秒有 ${w.n} 个音同时触发，首次超过紧凑布局的 ${w.limit} 音上限。` +
     `全曲改用两行总线，统一延后 ${w.ticks} 游戏刻（${ctx.seconds(w.ticks)} 秒）启动，音符间隔不变。` +
-    '想保留原布局，可以关闭强制合并后重新检查。',
+    '想保留原布局，可以关闭「全曲一条主线」后重新检查。',
   FANOUT_EXPANDED: (w) =>
     `tick ${w.tick}：${w.n} 个音使用 ${w.stages} 级续电分支，单级两侧容量 ${w.limit}；仍为同一主线且同刻发声`,
   STARTUP_LEAD_IN: (w, ctx) =>
@@ -64,9 +64,9 @@ const WARN_TEXT = {
     `${ctx.label(w.trackIndex)} · ${ctx.at(w.tick)}：该处空间偏差 ${w.drift} 格，超出多轨对齐容差`,
   INSTRUMENT_UNKNOWN: (w, ctx) =>
     `${ctx.label(w.trackIndex)} 没能从 GM 音色或轨道名识别出乐器，按竖琴处理。` +
-    `需要别的音色时，把轨道名改成乐器名即可。`,
+    `可在「音轨与乐器」中手动更换其他乐器。`,
   INSTRUMENT_SUBSTITUTED: (w, ctx) =>
-    `${ctx.label(w.trackIndex)} 原生是${instrumentName(w.native)}；扩展竖琴音域占用了这个音色，` +
+    `${ctx.label(w.trackIndex)} 原生是${instrumentName(w.native)}；扩展钢琴音域占用了这个音色，` +
     `改用${instrumentName(w.effective)}。`,
   INSTRUMENT_OCTAVE_SHIFT: (w, ctx) =>
     `${ctx.label(w.trackIndex)} 为放进${instrumentName(w.instrument)}的两个八度，` +
@@ -94,9 +94,9 @@ function rangeTextFor(w, ctx) {
 }
 
 const OUT_OF_RANGE_ACTION_TEXT = {
-  warn: '提示并八度移调',
-  octave: '自动八度移调',
-  clamp: '改用最近可用音',
+  warn: '按八度移回',
+  octave: '按八度移回',
+  clamp: '取最近音高',
   drop: '跳过',
 };
 
@@ -107,7 +107,7 @@ const WARN_TITLE = {
   COMMAND_STRUCTURE_SIZE: '命令方块数量偏多',
   POLYPHONY_EXCEEDED: '和弦超出单轨同刻容量',
   FORCE_MERGE_LEAD_IN: '合并音轨带来的统一延迟',
-  FORCED_STAGED_LAYOUT: '强制合并使全曲改用两行总线',
+  FORCED_STAGED_LAYOUT: '全曲一条主线使全曲改用两行总线',
   FANOUT_EXPANDED: '和弦使用多级分支',
   STARTUP_LEAD_IN: '全曲统一延后',
   OUT_OF_RANGE: '音符超出乐器音域',

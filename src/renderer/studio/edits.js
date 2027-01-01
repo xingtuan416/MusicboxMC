@@ -95,8 +95,27 @@ export function pitchRange(list) {
   return { min, max, label };
 }
 
-export function snappedTick(seconds, delay) {
-  return Math.max(gridTick, Math.round((seconds * 20 - delay) / gridTick) * gridTick);
+export function snappedTick(seconds, delay, tps = 20) {
+  return Math.max(gridTick, Math.round((seconds * tps - delay) / gridTick) * gridTick);
+}
+
+// Clipboard times include startup and repeater delays. Only the target lane's
+// current startup delay is subtracted when converting back to score ticks.
+export function pasteNotes(existing, clipboard, target, firstId, model) {
+  const delays = new Map();
+  for (const lane of model.lanes) {
+    if (lane[4] != null) delays.set(lane[4], lane[6] ?? model.delay);
+  }
+  const times = new Map();
+  const notes = clipboard.map(({ note, at, custom }, i) => {
+    if (custom && !delays.has(note.line)) throw Error('原自绘主线已删除，请重新复制');
+    const time = target + at - clipboard[0].at;
+    const tick = time - (delays.get(note.line) ?? model.delay ?? 0);
+    if (tick < gridTick) throw Error('主线尚未启动，请将播放头后移');
+    times.set(firstId + i, time);
+    return { ...note, tick };
+  });
+  return { moved: moveNotes(existing, notes, 0, firstId), times };
 }
 
 export function splitTick(begin, end, ratio, push) {

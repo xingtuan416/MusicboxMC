@@ -246,7 +246,9 @@ describe.skipIf(!edge && !existsSync(chromium.executablePath()))(
     }, 20000);
 
     afterAll(async () => {
-      await page?.context().browser()?.close();
+      const browser = page?.context().browser();
+      await page?.close();
+      await browser?.close();
       server?.close();
     }, 30000);
 

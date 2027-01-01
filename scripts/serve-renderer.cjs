@@ -7,7 +7,7 @@ const CONTENT_TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png',
-  '.ogg': 'audio/ogg',
+  '.mp3': 'audio/mpeg',
 };
 
 /**
@@ -24,6 +24,11 @@ function serveRenderer() {
   // are not in the source tree. Serve the source first so the code under test is the code
   // being edited, and fall back to the built copy for generated assets only.
   const builtRoot = resolve('dist/src/renderer');
+  const assetsRoot = resolve('dist/src/assets');
+  const assetAliases = {
+    'redstone-overture.mid': join(assetsRoot, 'redstone-overture.mid'),
+    'piano.zip': join(assetsRoot, 'musicboxmc-piano-pack-1.20.4.zip'),
+  };
   const server = createServer((request, response) => {
     let pathname;
     try {
@@ -39,9 +44,13 @@ function serveRenderer() {
       return;
     }
     const generated =
-      ['icon.png', 'generator.js', 'signal.js', 'redstone-overture.mid', 'piano.zip'].includes(inside) ||
-      /^audition-piano[/\\](bass|guitar|harp|flute|bell)\.ogg$/.test(inside);
-    const target = generated && !existsSync(requested) ? join(builtRoot, inside) : requested;
+      ['icon.png', 'generator.js', 'signal.js'].includes(inside) ||
+      /^audition-(piano|vanilla)[/\\][a-z_]+\.mp3$/.test(inside);
+    const target = Object.hasOwn(assetAliases, inside)
+      ? assetAliases[inside]
+      : generated && !existsSync(requested)
+        ? join(builtRoot, inside)
+        : requested;
     if (!statSync(target, { throwIfNoEntry: false })?.isFile()) {
       response.writeHead(404).end('not found');
       return;

@@ -1,9 +1,12 @@
 // Shared session state. DOM handlers are installed only after all modules initialize.
 export const studio = {
   simple: true,
+  docId: 0,
   file: null,
   worker: null,
   pending: null,
+  pendingKind: null,
+  pendingLayout: null,
   model: null,
   events: [],
   columns: new Map(),
@@ -27,10 +30,17 @@ export const studio = {
   follow: true,
   playing: false,
   waiting: false,
+  awaitingAudio: false,
   loop: false,
   started: false,
   clock: 0,
-  duration: 1,
+  get tps() {
+    return this.model?.cfg.baseTps ?? 20;
+  },
+  get duration() {
+    // Keep one second for the last sample to decay, regardless of the game tick rate.
+    return (this.model?.ticks ?? 0) / this.tps + 1;
+  },
   speed: 1,
   ctx: null,
   gain: null,
@@ -72,8 +82,7 @@ export const studio = {
   previewPack: undefined,
   recalcTimer: null,
   soloJob: null,
-  mixBus: null,
-  mixTimer: null,
+  mixPlayer: null,
   mixButton: null,
   originalNotes: new Map(),
   byUid: new Map(),
@@ -81,12 +90,13 @@ export const studio = {
   catalog: null,
   nextUid: 0,
   reflow: null,
+  reflowKind: null,
+  reflowLayout: null,
   clipboardNotes: [],
   multi: new Set(),
   marquee: false,
   boxDrag: null,
-  listenTimer: null,
-  listenBus: null,
+  listenPlayer: null,
   visibleSelection: [],
   sketch: false,
   pen: false,
@@ -104,8 +114,11 @@ export const studio = {
   rulerDirty: false,
   onHandle: false,
 };
-const samples = {};
-const vanilla = {};
 const penPreviewLimit = 1800;
 
-export { penPreviewLimit, samples, vanilla };
+export function tickLabel(ticks, tps = studio.tps) {
+  const seconds = ticks / tps;
+  return (tps === 20 ? seconds.toFixed(1) : Number(seconds.toFixed(3))) + ' 秒';
+}
+
+export { penPreviewLimit };

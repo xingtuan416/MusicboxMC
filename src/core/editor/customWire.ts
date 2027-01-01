@@ -50,6 +50,7 @@ export interface CustomLaneBuildResult {
   }>;
   regions: RegionData[];
   repeaterHints: Map<string, CustomRepeaterHint>;
+  wireParents: Record<number, number>;
   maxTick: number;
 }
 
@@ -272,7 +273,8 @@ export function mergeCustomWires(params: {
   const addedPlaced: CustomLaneBuildResult['placed'] = [];
   const laneMeta: CustomLaneBuildResult['laneMeta'] = [];
   const repeaterHints = new Map<string, CustomRepeaterHint>();
-  const tappedCustomWireIds = new Set<number>();
+  const wireParents: Record<number, number> = {};
+  const tappedThrough = new Map<number, number>();
   let maxTick = params.baseMaxTick;
 
   // Keep base placements in one synthetic skeleton so sliceRegions guarantees non-overlapping regions
@@ -306,7 +308,10 @@ export function mergeCustomWires(params: {
     // Track if this wire taps a previously drawn custom wire (so upstream repeaters on that wire stay protected).
     if (wire.source) {
       const hostWireId = wireOwnerByXZ.get(xzKey(wire.source.x, wire.source.z));
-      if (hostWireId !== undefined) tappedCustomWireIds.add(hostWireId);
+      if (hostWireId !== undefined) {
+        wireParents[wire.id] = hostWireId;
+        tappedThrough.set(hostWireId, Math.max(tappedThrough.get(hostWireId) ?? -Infinity, wire.source.x));
+      }
     }
 
     const wirePlacements: BlockPlacement[] = [];
@@ -369,12 +374,13 @@ export function mergeCustomWires(params: {
     const lane = wire.lane;
     const laneNotes = lane ? (notesByLine.get(lane.line) ?? []) : [];
 
-    // Register repeaters on the drawn wire itself.
+    // Register repeaters on the drawn wire itself (always default to 1 tick so user delay edits stay tracked).
     for (const cell of wire.cells) {
       if (cell.kind !== 'repeater') continue;
       const rk = repeaterKey(cell.x, config.circuitY, cell.z);
       repeaterHints.set(rk, {
         key: rk,
+        defaultDelay: 1,
         ...(lane ? { lane: finalLaneIndex, afterRootX: -1e9 } : {}),
       });
     }
@@ -451,6 +457,13 @@ export function mergeCustomWires(params: {
             ...(p.props ? { props: { ...p.props } } : {}),
           };
           wirePlacements.push(shifted);
+          // A playable lane can itself feed another branch through generated dust.
+          if (
+            shifted.pos.y === config.circuitY &&
+            (shifted.block === 'minecraft:redstone_wire' || shifted.block === 'minecraft:repeater')
+          ) {
+            wireOwnerByXZ.set(xzKey(shifted.pos.x, shifted.pos.z), wire.id);
+          }
         }
         for (const step of built.track.line ?? []) {
           wireLine.push({ x: step.x + shiftX, kind: step.kind, rt: step.rt + lane.baseDelayRt });
@@ -505,11 +518,20 @@ export function mergeCustomWires(params: {
 
   // Protect repeaters on any custom wire that feeds another branched custom wire.
   for (const wire of wires) {
-    if (!tappedCustomWireIds.has(wire.id)) continue;
+    if (!tappedThrough.has(wire.id)) continue;
     for (const cell of wire.cells) {
       if (cell.kind !== 'repeater') continue;
       const rk = repeaterKey(cell.x, config.circuitY, cell.z);
-      repeaterHints.set(rk, { key: rk, protectedReason: 'custom_branch_host' });
+      repeaterHints.set(rk, { key: rk, defaultDelay: 1, protectedReason: 'custom_branch_host' });
+    }
+  }
+  for (const lane of laneMeta) {
+    const tapX = tappedThrough.get(lane.wireId);
+    if (tapX === undefined) continue;
+    for (const p of addedTracks[lane.laneIndexOffset]!.placements) {
+      if (p.block !== 'minecraft:repeater' || p.pos.x > tapX || p.pos.x < lane.startX) continue;
+      const key = repeaterKey(p.pos.x, p.pos.y, p.pos.z);
+      if (!repeaterHints.has(key)) repeaterHints.set(key, { key, protectedReason: 'custom_branch_host' });
     }
   }
 
@@ -526,6 +548,7 @@ export function mergeCustomWires(params: {
     laneMeta,
     regions,
     repeaterHints,
+    wireParents,
     maxTick,
   };
 }

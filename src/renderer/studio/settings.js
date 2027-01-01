@@ -19,6 +19,7 @@ function defaults() {
     custom: {},
     excludeTracks: [],
     sample: false,
+    sampleAutoSync: true,
     preset: 'native',
   };
 }

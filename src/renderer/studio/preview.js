@@ -1,12 +1,14 @@
-import { penPreviewLimit, studio } from './session.js';
+import { studio, tickLabel } from './session.js';
 import { noteData } from './history.js';
 import { canDraw } from './pencil.js';
 import { GenerationJob } from './platform.js';
 import { $, canvas, clamp, keyOf } from './ui.js';
 import { LEFT_AXIS_W, RULER_H, request } from './viewport.js';
 import { tile } from './blocks.js';
+import { useLocalPreview } from './studioLogic.js';
+
 function previewInput(t) {
-  const local = !studio.customWires?.length && studio.events.length > penPreviewLimit;
+  const local = useLocalPreview(studio.events.length, studio.customWires);
   let source = studio.events,
     baseTick = 0,
     anchor = null;
@@ -68,7 +70,7 @@ function queuePreview() {
     layout: studio.layout,
     laneNames: studio.laneNames,
     bpm: studio.model.info.baseBpm,
-    customWires: studio.customWires?.length ? studio.customWires : undefined,
+    customWires: !local && studio.customWires?.length ? studio.customWires : undefined,
   });
 }
 
@@ -252,7 +254,7 @@ function drawInk(g, s) {
   if (p) {
     const desc =
       studio.ink.kind === 'push'
-        ? '插入 0.1 秒'
+        ? '插入 ' + tickLabel(2)
         : studio.ink.kind === 'chord'
           ? '同步和弦'
           : studio.ink.kind === 'tail'
@@ -261,7 +263,7 @@ function drawInk(g, s) {
     const d = p.delays;
     const ticks =
       d.length && d.length <= 5 && studio.ink.kind !== 'chord' ? '  ·  ' + d.join(' + ') + ' 档' : '';
-    text = (p.local ? '局部 · ' : '') + desc + '  ' + (studio.ink.entry.tick / 20).toFixed(1) + ' 秒' + ticks;
+    text = (p.local ? '局部 · ' : '') + desc + '  ' + tickLabel(studio.ink.entry.tick) + ticks;
     const markX = studio.ox + studio.ink.x * s;
     if (Math.abs(markX - x) > s * 0.6) {
       g.beginPath();

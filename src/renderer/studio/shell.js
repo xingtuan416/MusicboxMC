@@ -1,5 +1,13 @@
 import { initDevMode, setDevMode, isDevMode, registerDev, devLog } from '../devmode.js';
-import { desktop, packUrl, payload, assetUrl, decode, readable, GenerationJob } from './platform.js';
+import {
+  desktop,
+  PACK_FILENAME,
+  payload,
+  decode,
+  downloadBlob,
+  readable,
+  GenerationJob,
+} from './platform.js';
 import { $, on, toast } from './ui.js';
 import { studio } from './session.js';
 import { baseNoteData } from './history.js';
@@ -127,6 +135,8 @@ export function bindShell() {
   const keys = [
     ['选择 / 铅笔 / 框选 / 抓手', 'V / B / M / H'],
     ['红石线 / 橡皮擦', 'W / E'],
+    ['保存工程', 'Ctrl S'],
+    ['铅笔间隔 / 中继器档位', '1 – 4'],
     ['调音 / 快捷菜单', '双击 / 右键'],
     ['中继器切档 / 选档', '右键 / 双击'],
     ['播放或暂停', '空格'],
@@ -134,13 +144,13 @@ export function bindShell() {
     ['收起面板 / 取消操作', 'Esc'],
     ['上一组 / 下一组', '← / →'],
     ['加选 / 反选', 'Shift / Ctrl + 框选'],
-    ['拖动选区 / 复制 / 锁轴', '拖动 / Alt / Shift'],
+    ['拖动已选音符 / 复制 / 锁轴', '拖动 / Alt / Shift'],
     ['插入时间', 'Alt + 铅笔'],
     ['全选音符', 'Ctrl A'],
     ['剪切 / 复制 / 粘贴', 'Ctrl X / C / V'],
     ['紧接选段重复', 'Ctrl D'],
-    ['移动 0.1 秒', 'Alt + ← / →'],
-    ['删除音符', 'Delete'],
+    ['移动 2 游戏刻', 'Alt + ← / →'],
+    ['删除音符或自绘红石线', 'Delete'],
     ['撤销 / 重做', 'Ctrl Z / Y'],
   ];
   for (const [name, key] of keys) {
@@ -150,10 +160,23 @@ export function bindShell() {
     kbd.textContent = key;
     $('keyList').append(label, kbd);
   }
-  for (const id of ['pack', 'reviewPack', 'settingsPack']) {
-    $(id).href = packUrl;
-    if (desktop)
-      $(id).onclick = async (e) => {
+  const packActionText = (id) =>
+    desktop
+      ? id === 'settingsPack'
+        ? '保存资源包'
+        : '保存钢琴资源包'
+      : id === 'settingsPack'
+        ? '下载资源包'
+        : '下载钢琴资源包';
+  for (const id of ['pack', 'reviewPack', 'settingsPack', 'stepsPack']) {
+    const el = $(id);
+    if (!el) continue;
+    el.download = PACK_FILENAME;
+    const textNode = [...el.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (textNode) textNode.textContent = packActionText(id);
+    if (desktop) {
+      el.href = '#';
+      el.onclick = async (e) => {
         e.preventDefault();
         try {
           const path = await desktop.saveResourcePack();
@@ -162,6 +185,15 @@ export function bindShell() {
           toast(readable(err));
         }
       };
+    } else if (payload.pack) {
+      el.href = '#';
+      el.onclick = (e) => {
+        e.preventDefault();
+        downloadBlob(new Blob([decode(payload.pack)], { type: 'application/zip' }), PACK_FILENAME);
+      };
+    } else {
+      el.href = './piano.zip';
+    }
   }
   on('btnOpenSettings', () => openSettings().catch((err) => toast(readable(err))));
   on('closeSettings', () => $('preferences').close());
@@ -191,11 +223,26 @@ export function bindShell() {
   $('aboutVersion').textContent = payload.version || '预览';
   if (!payload.source) return;
   $('downloadSource').hidden = false;
-  $('downloadSource').href = assetUrl(decode(payload.source), 'application/gzip');
+  $('downloadSource').href = '#';
+  $('downloadSource').onclick = (e) => {
+    e.preventDefault();
+    downloadBlob(
+      new Blob([decode(payload.source)], { type: 'application/gzip' }),
+      'MusicboxMC-web-source.tar.gz',
+    );
+  };
   $('score').hidden = false;
-  $('score').href = assetUrl(decode(payload.demo), 'audio/midi');
+  $('score').href = '#';
+  $('score').onclick = (e) => {
+    e.preventDefault();
+    downloadBlob(new Blob([decode(payload.demo)], { type: 'audio/midi' }), 'redstone-overture.mid');
+  };
   $('thirdParty').hidden = false;
-  $('notices').textContent = new TextDecoder().decode(decode(payload.notices));
-  on('thirdParty', () => $('licenses').showModal());
+  on('thirdParty', () => {
+    if (!$('notices').textContent && payload.notices) {
+      $('notices').textContent = new TextDecoder().decode(decode(payload.notices));
+    }
+    $('licenses').showModal();
+  });
   on('closeNotices', () => $('licenses').close());
 }

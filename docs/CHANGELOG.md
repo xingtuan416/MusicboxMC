@@ -7,6 +7,26 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.5.2] - 2027-01-01
+
+### Added
+
+- Warn before closing or replacing a project with unsaved edits. Save a project from the imported MIDI snapshot even if the original file has moved or changed. Schematic export still checks the source revision.
+- Show how many branches and notes depend on a hand-drawn wire before deleting it.
+
+### Changed
+
+- Bundle 16 vanilla and five piano MP3 samples for offline audition on both platforms. The in-game piano pack keeps its Ogg files.
+- Share volume settings between the quick player and editor. Let users collapse the editor panel on small screens.
+- Use a shared desktop build manifest to check runtime assets, workers and module dependencies. Run the independent Java reader separately from the Node test suite.
+
+### Fixed
+
+- Preserve manual edits when changing the author or audition preferences. Keep repeater timing across layout switches, undo, project reopening and export.
+- Respect the target line's startup delay when pasting notes. Discard superseded layout results after rapid changes.
+- Use the project's tick rate for playback and editing. Wait for the opening samples before scheduling the first chord and label original-track previews on shared lines.
+- Wait for pending redstone simulations at every export entry point and report simulation failures or missed notes.
+
 ## [0.5.1] - 2026-12-27
 
 ### Added
@@ -541,9 +561,9 @@ First release. Windows x64, Electron 33.
 - Pure TypeScript NBT codec and Litematica bit packing; output is a Java 1.20.4
   `.litematic` that Litematica loads directly.
 
-[Unreleased]: https://github.com/xingtuan416/MusicboxMC/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/xingtuan416/MusicboxMC/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.2
 [0.5.1]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.1
-[0.5.0]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.0
 [0.5.0]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.5.0
 [0.4.8]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.8
 [0.4.7]: https://github.com/xingtuan416/MusicboxMC/releases/tag/v0.4.7

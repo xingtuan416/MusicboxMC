@@ -210,8 +210,7 @@ p {
   background: #e8f0eb;
 }
 
-.gold,
-.gold:hover {
+.gold {
   background: #252624;
   color: #fff;
   border: 0;
@@ -228,7 +227,7 @@ p {
   border-color: #bad2c2;
 }
 
-/* Header (Exact Mix Aesthetic) */
+/* Header */
 header {
   flex: none;
   height: 56px;
@@ -299,13 +298,13 @@ header {
   border-color: var(--warn-border);
 }
 
-/* Quick Landing & Song Card (Exact Mix Layout + Empty State + MC Player) */
+/* Quick Landing & Song Card */
 #simple {
   flex: 1;
   display: grid;
   align-items: center;
   justify-items: center;
-  padding: 38px 20px max(54px, 13vh);
+  padding: 20px 20px max(24px, 5vh);
   background: var(--bg);
 }
 #intro {
@@ -313,39 +312,49 @@ header {
   text-align: center;
 }
 .logoMark {
-  width: 49px;
-  height: 49px;
-  margin: 0 auto 18px;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 12px;
   display: grid;
   place-items: center;
   background: #ebede8;
-  border-radius: 14px;
+  border-radius: 13px;
   color: #435a4b;
 }
 .logoMark svg {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
 }
 
 h1 {
-  font-size: clamp(27px, 3.3vw, 36px);
+  font-size: clamp(25px, 3.2vw, 34px);
   letter-spacing: -1.4px;
-  line-height: 1.4;
+  line-height: 1.35;
   font-weight: 600;
-  margin-bottom: 9px;
+  margin-bottom: 6px;
 }
 #intro > p {
-  font-size: 15px;
+  font-size: 14px;
   color: #747671;
+}
+#intro > p.platformBadge {
+  display: inline-block;
+  margin: 2px auto 8px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #eef1ec;
+  color: #4d5f54;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .paperBox {
   border: 1px solid #dedfd9;
   background: #fff;
   border-radius: 18px;
-  margin: 31px 0 15px;
+  margin: 18px 0 12px;
   text-align: left;
-  padding: 23px 24px 16px;
+  padding: 20px 22px 15px;
   box-shadow:
     0 5px 18px #29261705,
     0 2px 4px #2b281a04;
@@ -480,8 +489,24 @@ h1 {
 
 /* Minecraft Redstone Rail Player */
 .listen {
-  gap: 15px;
-  margin: 20px 0 15px;
+  gap: 12px;
+  margin: 16px 0 12px;
+}
+.quickVol {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding-left: 4px;
+  border-left: 1px solid #ebebe6;
+}
+#quickMute {
+  width: 28px;
+  height: 28px;
+}
+#quickVolume {
+  width: 64px;
+  cursor: pointer;
 }
 #waveWrap {
   position: relative;
@@ -523,6 +548,9 @@ h1 {
 #rulerTip {
   top: 30px;
   transform: translateX(-50%);
+  background: #214f8d;
+  color: #fff;
+  z-index: 7;
 }
 #quickTime {
   color: #545751;
@@ -622,30 +650,13 @@ h1 {
   margin-left: 1px;
   color: #777;
 }
-.bottomHelp {
-  justify-content: center;
-  gap: 9px;
-  color: #7c7d76;
-  font-size: 13px;
-}
-.bottomHelp .link {
-  color: #60635d;
-  font-size: 13px;
-}
 
-/* Circuit Workbench (Exact Mix Palette & Structure) */
+/* Circuit Workbench */
 main {
   align-items: stretch;
   gap: 0;
   flex: 1;
   min-height: 0;
-}
-.work {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  position: relative;
 }
 nav {
   flex: none;
@@ -698,31 +709,10 @@ canvas {
 #grid {
   position: absolute;
   inset: 0;
-  cursor: crosshair;
-}
-#grid.panning {
-  cursor: grab;
-}
-#grid.grabbing {
-  cursor: grabbing;
-}
-#grid.rulerHover {
-  cursor: ew-resize;
+  cursor: default;
+  touch-action: none;
 }
 
-#pulseInfo {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  z-index: 2;
-  background: #fffffff2;
-  color: #3e4840;
-  border: 1px solid #d9dcd5;
-  font: 12px var(--mono);
-  padding: 0 10px;
-  height: 29px;
-  box-shadow: 0 1px 5px #00000008;
-}
 #pulseInfo.live {
   color: #a13319;
   border-color: #e0b8a8;
@@ -797,10 +787,10 @@ canvas {
 #scrub {
   position: relative;
   height: 65px;
-  cursor: pointer;
+  cursor: ew-resize;
 }
 #map {
-  cursor: pointer;
+  cursor: ew-resize;
 }
 
 footer {
@@ -817,7 +807,7 @@ footer {
   color: var(--lit);
 }
 
-/* Right Sidebar (Exact Mix Structure, NO texture management section) */
+/* Right Sidebar */
 aside {
   width: 304px;
   flex: none;
@@ -829,7 +819,7 @@ aside {
 }
 #sidehead {
   flex: none;
-  height: 47px;
+  height: 46px;
   padding: 0 15px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
@@ -846,12 +836,29 @@ aside {
   overflow-y: auto;
   flex: 1;
   min-height: 0;
+  padding-bottom: 24px;
   scrollbar-width: thin;
 }
 #project section,
 #inspect section {
-  padding: 17px 19px;
+  padding: 14px 17px;
   border-bottom: 1px solid var(--line);
+}
+#mobileAsideToggle {
+  display: none;
+  font-size: 12px;
+  padding: 0 8px;
+  height: 28px;
+  color: #4d5650;
+}
+.dangerBtn {
+  color: #a23222;
+  border-color: #e4c1ba;
+  background: #fff7f5;
+}
+.dangerBtn:hover {
+  background: #fdebe7;
+  border-color: #d69c91;
 }
 #inspect section:last-child {
   border-bottom: 0;
@@ -926,18 +933,6 @@ aside {
 }
 .laneItem small {
   font: 12px var(--mono);
-}
-#guide {
-  padding: 14px 19px;
-}
-#guide summary {
-  cursor: pointer;
-  font-size: 13px;
-  color: #545953;
-}
-#guide p {
-  margin-top: 10px;
-  font-size: 13px;
 }
 
 /* Block Inspector & Floating Note Popover */
@@ -1284,7 +1279,7 @@ aside {
   display: none;
 }
 
-/* Unified Centered Mixer Modal (Exact Mix Clean Box-Free Design, Fixed Centered Position) */
+/* Modals & Mixer */
 dialog.modal {
   padding: 0;
   color: #242621;
@@ -1375,7 +1370,7 @@ dialog.modal [data-i='close'] svg {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 14px 24px;
+  padding: 14px 24px 28px;
   scrollbar-width: thin;
 }
 
@@ -1534,6 +1529,12 @@ dialog.modal [data-i='close'] svg {
   width: 32px;
   flex: none;
 }
+.mixtrack button.origSolo {
+  width: auto;
+  padding: 0 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 .mixtrack.off label,
 .mixtrack.off canvas,
 .mixtrack.off .blockThumb {
@@ -1562,6 +1563,35 @@ dialog.modal [data-i='close'] svg {
   gap: 10px;
   min-height: 46px;
   flex-wrap: wrap;
+}
+.prefRow.secondaryRow label {
+  color: var(--mut);
+  font-size: 13px;
+}
+.tpsWarn {
+  margin: 4px 0 10px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--warn-fg);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.focusFlash {
+  border-radius: 8px;
+  animation: focusPulse 1.6s ease;
+}
+@keyframes focusPulse {
+  0%,
+  30% {
+    background: #dff0e6;
+    box-shadow: 0 0 0 3px #bad8c6;
+  }
+  100% {
+    background: transparent;
+    box-shadow: none;
+  }
 }
 #resetPrefs {
   margin: 14px 0 4px;
@@ -1740,6 +1770,7 @@ body.drop::after {
 @media (max-width: 700px) {
   .quick header {
     padding: 0 14px;
+    gap: 4px;
   }
   #simple {
     padding: 20px 14px 10vh;
@@ -1747,26 +1778,10 @@ body.drop::after {
   .paperBox {
     padding: 16px 14px;
   }
-  main {
-    flex-direction: column;
-  }
-  body:not(.quick) {
-    height: auto;
-    overflow: auto;
-  }
-  .work {
-    height: 60dvh;
-    min-height: 410px;
-    flex: none;
-  }
   aside {
     width: 100%;
     border-left: 0;
     border-top: 1px solid var(--line);
-  }
-  #project,
-  #inspect {
-    overflow: visible;
   }
   .sm,
   #panelToggle,
@@ -1793,6 +1808,9 @@ body.drop::after {
   .mixfoot,
   .mixscroll {
     padding: 12px;
+  }
+  #mixer .mixscroll {
+    padding-bottom: 32px;
   }
   body:not(.quick) .logo span {
     display: none;
@@ -1931,9 +1949,6 @@ body:not(.quick) #helpToggle {
   #helpPanel {
     right: 14px;
   }
-  .quick header {
-    gap: 4px;
-  }
   #helpPanel button {
     height: 44px;
   }
@@ -1957,19 +1972,16 @@ body:not(.quick) #helpToggle {
   align-items: center;
   margin: 12px 6px 0;
   font-size: 12px;
-  color: #757970;
   gap: 10px;
-}
-#loadNote button {
-  font-size: 13px;
-  flex: none;
-}
-#loadNote {
   color: #954220;
   text-align: left;
   background: #fcf2e5;
   border-radius: 9px;
   padding: 10px;
+}
+#loadNote button {
+  font-size: 13px;
+  flex: none;
 }
 #steps ol {
   padding: 0;
@@ -2019,6 +2031,28 @@ body:not(.quick) #helpToggle {
   color: #345c48;
   font-weight: 600;
 }
+#stepDetails {
+  margin-top: 12px;
+  border: 1px solid #e4e6df;
+  border-radius: 10px;
+  padding: 9px 12px;
+  background: #fafaf7;
+}
+#stepDetails summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+  color: #3a4a41;
+}
+#stepDetails ul {
+  margin: 10px 0 2px;
+  padding-left: 18px;
+  display: grid;
+  gap: 7px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #555a54;
+}
 #issues .plainNote {
   color: #624b2c;
   background: #fcf5e7;
@@ -2050,6 +2084,18 @@ body:not(.quick) #helpToggle {
   margin-top: 10px;
 }
 @media (max-width: 520px) {
+  .listen {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  #waveWrap {
+    min-width: 140px;
+  }
+  .quickVol {
+    margin-left: auto;
+    border-left: 0;
+    padding-left: 0;
+  }
   #review .mixbuttons {
     gap: 5px;
   }
@@ -2100,7 +2146,8 @@ body:not(.empty) #introGuide,
   text-decoration-color: #99b1a2;
 }
 @media (pointer: coarse) {
-  #dragAction {
+  #dragAction,
+  .desktopHint {
     display: none;
   }
   #touchAction {
@@ -2170,9 +2217,6 @@ body:not(.empty) #introGuide,
 }
 #pasteAt {
   color: #215c43;
-}
-#grid.marquee {
-  cursor: crosshair;
 }
 #batch {
   overflow: auto;
@@ -2323,9 +2367,6 @@ aside {
   overflow: hidden;
   min-height: 0;
 }
-#sidehead {
-  height: 46px;
-}
 #project,
 #inspect,
 #batch {
@@ -2341,10 +2382,6 @@ aside {
 }
 .overview {
   grid-area: 5/1/6/-1;
-}
-#grid {
-  cursor: default;
-  touch-action: none;
 }
 #grid.aim {
   cursor: pointer;
@@ -2366,18 +2403,6 @@ aside {
 }
 #grid.rulerHover {
   cursor: ew-resize;
-}
-#grid.panning {
-  cursor: grab;
-}
-#grid.grabbing {
-  cursor: grabbing;
-}
-#rulerTip {
-  background: #214f8d;
-  color: white;
-  pointer-events: none;
-  z-index: 7;
 }
 #tools {
   gap: 2px;
@@ -2401,10 +2426,6 @@ aside {
   background: #eaf2ff;
   border-color: #c5d8f0;
 }
-#scrub,
-#map {
-  cursor: ew-resize;
-}
 .strip #pulseInfo {
   position: static;
   flex: none;
@@ -2413,6 +2434,8 @@ aside {
   border: 0;
   padding: 0;
   height: 100%;
+  font: 12px var(--mono);
+  color: #3e4840;
 }
 .strip #pulseInfo:hover {
   text-decoration: underline;
@@ -2466,30 +2489,94 @@ aside {
   }
 }
 @media (max-width: 700px) {
+  .desktopHint {
+    display: none;
+  }
+  #mobileAsideToggle {
+    display: inline-flex;
+  }
+  body:not(.quick) {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  body:not(.quick) header {
+    height: 48px;
+    padding: 0 6px;
+    gap: 4px;
+    overflow: hidden;
+  }
+  body:not(.quick) header button,
+  body:not(.quick) header .ic {
+    height: 32px;
+  }
+  body:not(.quick) #trySounds {
+    display: none;
+  }
   body:not(.quick) main {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 46px max(255px, calc(65dvh - 222px)) 24px 51px 104px auto;
+    grid-template-rows: 44px minmax(150px, 1fr) 22px 44px 58px minmax(0, min(280px, 31dvh));
+  }
+  body:not(.quick) main:has(aside.collapsed) {
+    grid-template-rows: 44px minmax(180px, 1fr) 22px 44px 58px auto;
   }
   .strip {
-    height: 24px;
+    height: 22px;
+    justify-content: center;
   }
-  aside {
-    grid-area: 6/1/7/2;
-    width: 100%;
-    max-height: max(301px, calc(65dvh - 176px));
-  }
-  #area {
-    min-height: 0;
+  .strip .grow {
+    display: none;
   }
   .transport {
+    height: 44px;
     overflow-x: auto;
     scrollbar-width: none;
   }
   .transport > * {
     flex-shrink: 0;
   }
+  .overview {
+    height: 58px;
+    padding: 4px 10px;
+  }
+  .overview .row {
+    margin-bottom: 2px;
+    font-size: 11px;
+  }
+  #scrub {
+    height: 34px;
+  }
+  footer {
+    height: 22px;
+    padding: 0 10px;
+    gap: 10px;
+    font-size: 11px;
+  }
+  aside {
+    grid-area: 6/1/7/2;
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+  #sidehead {
+    height: 40px;
+    padding: 0 12px;
+  }
+  aside.collapsed {
+    max-height: none;
+    height: auto;
+  }
+  aside.collapsed > :not(#sidehead) {
+    display: none !important;
+  }
+  #area {
+    min-height: 0;
+  }
   nav {
+    height: 44px;
     scrollbar-width: none;
+    padding: 0 4px;
   }
   #volume {
     width: 56px;
@@ -2514,10 +2601,6 @@ aside {
     width: 16px;
     flex: none;
   }
-  body:not(.quick) header {
-    padding: 0 7px;
-    gap: 4px;
-  }
   body:not(.quick) #editorReport {
     padding: 0;
   }
@@ -2529,39 +2612,27 @@ aside {
     width: 29px;
     min-width: 29px;
   }
-  nav {
-    padding: 0 4px;
-  }
   nav #scale {
     padding: 0 4px;
+    min-width: 33px;
+    font-size: 11px;
   }
   nav #pasteAt {
     font-size: 0;
     gap: 0;
   }
-  .strip {
-    justify-content: center;
-  }
-  .strip .grow {
-    display: none;
+  #tools button,
+  nav .ic {
+    width: 27px;
   }
 }
 #newScore {
   display: inline-flex;
   gap: 7px;
-  margin: 15px auto 0;
-  color: #375446;
-  font-weight: 500;
 }
 #newScore svg {
   height: 17px;
   width: 17px;
-}
-#intro {
-  text-align: center;
-}
-#paper {
-  text-align: left;
 }
 #grid.pencil {
   cursor:
@@ -2685,6 +2756,9 @@ aside {
 #inkTip.bad {
   background: #9f291e;
 }
+#inkTip.warn {
+  background: #9a5410;
+}
 #inkTip.wait {
   background: #545e57;
 }
@@ -2693,7 +2767,6 @@ body.sketch .mixlinks,
 body.sketch #reviewEdit,
 body.noNotes #editorReport,
 body.noNotes #sideReport,
-body.noNotes #jumpStart,
 body.noNotes #trackList,
 body.noNotes #project section:has(#trackList),
 body.noNotes #project section:has(#layout) {
@@ -2718,19 +2791,6 @@ body.sketch #title:hover {
   }
   nav .sep {
     margin: 0 2px;
-  }
-}
-@media (max-width: 700px) {
-  #tools button,
-  nav .ic {
-    width: 27px;
-  }
-  nav #scale {
-    min-width: 33px;
-    font-size: 11px;
-  }
-  #newScore {
-    margin-top: 10px;
   }
 }
 
@@ -2799,13 +2859,19 @@ body.sketch #title:hover {
 }
 @media (max-width: 500px) {
   body:not(.quick) main {
-    grid-template-rows: 78px max(255px, calc(65dvh - 254px)) 24px 51px 104px auto;
+    grid-template-rows: 70px minmax(150px, 1fr) 22px 44px 58px minmax(0, min(280px, 31dvh));
+  }
+  body:not(.quick) main:has(aside.collapsed) {
+    grid-template-rows: 70px minmax(180px, 1fr) 22px 44px 58px auto;
+  }
+  body:not(.quick) #dirty {
+    display: none;
   }
   nav {
     display: grid;
     grid-template-columns: 1fr auto;
-    height: 78px;
-    padding: 2px 8px;
+    height: 70px;
+    padding: 2px 6px;
     gap: 0;
   }
   nav .grow,
@@ -2826,8 +2892,235 @@ body.sketch #title:hover {
   nav .ic,
   nav #pasteAt,
   nav .tab {
-    width: clamp(30px, 9vw, 38px);
+    width: clamp(28px, 8.5vw, 36px);
+    height: 31px;
+  }
+}
+@media (max-width: 420px) {
+  .quick header {
+    height: 52px;
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .quick header .logo span {
+    display: none;
+  }
+  .quick header button {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+  .quick header .ic {
+    width: 30px;
+    padding: 0;
+  }
+  .listen {
+    gap: 6px;
+  }
+  .quickVol {
+    padding-left: 2px;
+  }
+  #quickVolume {
+    width: 44px;
+  }
+  #quickImport,
+  #quickExport {
+    padding: 0 11px;
+    font-size: 12px;
+  }
+  #advanced {
+    font-size: 13px;
+  }
+}
+@media (max-width: 380px) {
+  body:not(.quick) header {
+    padding: 0 4px;
+    gap: 2px;
+  }
+  body:not(.quick) #return {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+  body:not(.quick) #return span {
+    display: none;
+  }
+  body:not(.quick) header .ic,
+  body:not(.quick) #saveProject,
+  body:not(.quick) #editorReport {
+    width: 26px;
+    min-width: 26px;
+    padding: 0;
+  }
+  body:not(.quick) #mixTop {
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  body:not(.quick) #export {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+}
+@media (max-height: 500px) and (min-width: 560px) {
+  body:not(.quick) {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  body:not(.quick) header {
+    height: 40px;
+    padding: 0 10px;
+    gap: 6px;
+    overflow: hidden;
+  }
+  body:not(.quick) header button,
+  body:not(.quick) header .ic {
+    height: 30px;
+  }
+  body:not(.quick) main,
+  body:not(.quick) main:has(aside.collapsed) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 36px minmax(0, 1fr) 20px 38px 36px;
+  }
+  body:not(.quick) nav {
+    display: flex;
+    height: 36px;
+    padding: 0 8px;
+  }
+  body:not(.quick) nav button,
+  body:not(.quick) #tools button {
+    height: 28px;
+  }
+  body:not(.quick) .strip {
+    height: 20px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+  body:not(.quick) .transport {
+    height: 38px;
+    padding: 0 8px;
+  }
+  body:not(.quick) .mcPlay.smBtn {
+    width: 30px;
+    height: 30px;
+  }
+  body:not(.quick) .overview {
+    height: 36px;
+    padding: 3px 10px;
+  }
+  body:not(.quick) .overview .row {
+    display: none;
+  }
+  body:not(.quick) #scrub {
+    height: 28px;
+  }
+  body:not(.quick) footer {
+    display: none;
+  }
+  body:not(.quick) aside {
+    grid-area: 1/2/3/3;
+    width: 224px;
+    height: auto;
+    max-height: none;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  body:not(.quick) aside.collapsed {
+    height: auto;
+    max-height: none;
+  }
+  body:not(.quick) aside.collapsed > :not(#sidehead) {
+    display: revert;
+  }
+  body:not(.quick) #sidehead {
+    height: 36px;
+    padding: 0 10px;
+  }
+  body:not(.quick) #panelToggle {
+    display: inline-flex;
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    flex: none;
+    background: #fff;
+    box-shadow: -6px 0 8px -4px #18231c24;
+  }
+  body:not(.quick) #mobileAsideToggle {
+    display: none;
+  }
+}
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 700px) {
+  body:not(.quick) aside {
+    width: 196px;
+  }
+  body:not(.quick) nav {
+    padding: 0 4px;
+    gap: 2px;
+  }
+  body:not(.quick) nav .sep,
+  body:not(.quick) nav #scale {
+    display: none;
+  }
+  body:not(.quick) nav .tab,
+  body:not(.quick) nav #tools button,
+  body:not(.quick) nav .ic {
+    width: 26px;
+    min-width: 26px;
+  }
+}
+@media (max-height: 500px) and (max-width: 559px) {
+  body:not(.quick) header {
+    height: 38px;
+    padding: 0 6px;
+    gap: 4px;
+  }
+  body:not(.quick) header button,
+  body:not(.quick) header .ic {
+    height: 28px;
+  }
+  body:not(.quick) footer {
+    display: none;
+  }
+  body:not(.quick) main {
+    grid-template-rows: 36px minmax(96px, 1fr) 18px 34px 32px minmax(92px, 34dvh);
+  }
+  body:not(.quick) main:has(aside.collapsed) {
+    grid-template-rows: 36px minmax(110px, 1fr) 18px 34px 32px auto;
+  }
+  body:not(.quick) nav {
+    display: flex;
+    height: 36px;
+    padding: 0 4px;
+    gap: 2px;
+  }
+  body:not(.quick) nav button,
+  body:not(.quick) #tools button {
+    height: 28px;
+  }
+  body:not(.quick) .strip {
+    height: 18px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  body:not(.quick) .transport {
     height: 34px;
+    padding: 0 6px;
+  }
+  body:not(.quick) .mcPlay.smBtn {
+    width: 28px;
+    height: 28px;
+  }
+  body:not(.quick) .overview {
+    height: 32px;
+    padding: 2px 8px;
+  }
+  body:not(.quick) .overview .row {
+    display: none;
+  }
+  body:not(.quick) #scrub {
+    height: 26px;
+  }
+  body:not(.quick) #sidehead {
+    height: 34px;
+    padding: 0 10px;
   }
 }
 
@@ -3007,7 +3300,7 @@ body.desktop .brandSvg {
   gap: 8px;
   align-items: center;
   justify-content: center;
-  margin: 16px auto 0;
+  margin: 12px auto 0;
 }
 #scoreActions button {
   margin: 0;
@@ -3015,7 +3308,6 @@ body.desktop .brandSvg {
   font-weight: 500;
 }
 body.empty #saveQuickProject,
-body:not(.empty) #openProject,
 body:not(.quick) #demo {
   display: none;
 }

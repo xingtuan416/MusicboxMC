@@ -6,9 +6,20 @@ import { paintPlay, refreshLite } from './playerView.js';
 import { $, clamp, on, toast } from './ui.js';
 import { clearInk } from './pencil.js';
 import { projectView } from './inspect.js';
-import { ding, initAudio } from './audio.js';
+import {
+  createAudioBus,
+  ding,
+  initAudio,
+  notifySampleError,
+  prepareOpeningSamples,
+  scheduleNoteWindow,
+} from './audio.js';
 import { renderTime } from './timeline.js';
+
+let playEpoch = 0;
+
 function pause() {
+  playEpoch++;
   stopAudition();
   if (studio.playing && studio.ctx) {
     studio.clock = viewClock();
@@ -25,6 +36,7 @@ function pause() {
   }
   studio.playing = false;
   studio.waiting = false;
+  studio.awaitingAudio = false;
   clearInterval(studio.session);
   studio.session = null;
   if (studio.audio) {
@@ -41,14 +53,19 @@ function play() {
   if (!studio.events.length) return toast('先放置一个音符盒');
   clearInk();
   stopAudition();
-  if (!studio.model || studio.pending || studio.playing) return;
+  if (!studio.model || studio.pending || studio.playing || studio.awaitingAudio) return;
   if (studio.linked) projectView();
   initAudio();
   if (studio.clock >= studio.duration - 0.04) studio.clock = 0;
   studio.started = true;
   studio.waiting = false;
 
-  if (!studio.simple && !studio.simDone && !studio.simError && Math.floor(studio.clock * 20) > studio.ready) {
+  if (
+    !studio.simple &&
+    !studio.simDone &&
+    !studio.simError &&
+    Math.floor(studio.clock * studio.tps) > studio.ready
+  ) {
     studio.waiting = true;
     paintPlay($('play'), true);
     refreshLite();
@@ -56,14 +73,33 @@ function play() {
     return;
   }
 
+  const epoch = ++playEpoch;
+  const docId = studio.docId;
+  const genID = studio.genID;
+  const startIdx = studio.events.findIndex((n) => n.t >= studio.clock * studio.tps - 0.001);
+  const prep = prepareOpeningSamples(studio.events, {
+    startIndex: startIdx < 0 ? studio.events.length : startIdx,
+    tps: studio.tps,
+    speed: studio.speed,
+    horizonSec: 1.2,
+  });
+
   const startPlayback = () => {
-    if (!studio.model || studio.pending || studio.playing) return;
-    studio.audio = studio.ctx.createGain();
-    studio.audio.connect(studio.gain);
+    if (
+      epoch !== playEpoch ||
+      docId !== studio.docId ||
+      genID !== studio.genID ||
+      !studio.model ||
+      studio.pending ||
+      studio.playing
+    )
+      return;
+    studio.awaitingAudio = false;
+    studio.audio = createAudioBus();
     studio.audioStart = studio.clock;
     studio.zero = studio.ctx.currentTime + 0.035 - studio.clock / studio.speed;
     studio.playing = true;
-    studio.idx = studio.events.findIndex((n) => n.t >= studio.clock * 20 - 0.001);
+    studio.idx = studio.events.findIndex((n) => n.t >= studio.clock * studio.tps - 0.001);
     if (studio.idx < 0) studio.idx = studio.events.length;
     paintPlay($('play'), true);
     paintPlay($('quickPlay'), true);
@@ -72,21 +108,37 @@ function play() {
     pump();
   };
 
-  if (studio.ctx.state === 'suspended') {
-    studio.ctx.resume().then(startPlayback).catch(startPlayback);
-  } else {
+  if (prep.sync && !prep.ok) {
+    notifySampleError(true);
+    pause();
+    return;
+  }
+  if (studio.ctx.state !== 'suspended' && prep.sync) {
     startPlayback();
+  } else {
+    studio.awaitingAudio = true;
+    paintPlay($('play'), true);
+    paintPlay($('quickPlay'), true);
+    void Promise.all([
+      studio.ctx.state === 'suspended' ? studio.ctx.resume().catch(() => {}) : null,
+      prep.sync ? true : prep.promise,
+    ]).then(([, ok]) => {
+      if (epoch !== playEpoch || docId !== studio.docId || genID !== studio.genID) return;
+      studio.awaitingAudio = false;
+      if (!ok) {
+        notifySampleError(true);
+        pause();
+        return;
+      }
+      startPlayback();
+    });
   }
 }
 
 function toggle() {
   if (!studio.model || studio.pending) return;
-  if (studio.waiting) {
-    studio.waiting = false;
-    paintPlay($('play'), false);
-    paintPlay($('quickPlay'), false);
-    refreshLite();
-    request();
+  if (studio.waiting || studio.awaitingAudio) {
+    pause();
     return;
   }
   if (studio.playing) pause();
@@ -96,7 +148,12 @@ function toggle() {
 function pump() {
   if (!studio.playing || !studio.model) return;
   const nextClock = viewClock();
-  if (!studio.simple && !studio.simDone && !studio.simError && Math.floor(nextClock * 20) > studio.ready) {
+  if (
+    !studio.simple &&
+    !studio.simDone &&
+    !studio.simError &&
+    Math.floor(nextClock * studio.tps) > studio.ready
+  ) {
     pause();
     studio.waiting = true;
     paintPlay($('play'), true);
@@ -118,14 +175,15 @@ function pump() {
       studio.ox = LEFT_AXIS_W + (studio.W - LEFT_AXIS_W) * 0.36 - currentHeadCol() * studio.scale;
     return;
   }
-  while (
-    studio.idx < studio.events.length &&
-    studio.events[studio.idx].t / 20 <= nextClock + 0.12 * studio.speed
-  ) {
-    const n = studio.events[studio.idx++];
-    const t = studio.zero + n.t / 20 / studio.speed;
-    if (t >= studio.ctx.currentTime - 0.06) ding(n, Math.max(t, studio.ctx.currentTime), studio.audio);
-  }
+  studio.idx = scheduleNoteWindow(
+    studio.events,
+    studio.idx,
+    studio.zero,
+    studio.speed,
+    0.12,
+    studio.audio,
+    nextClock,
+  );
 
   renderTime();
   refreshLite();
@@ -145,12 +203,12 @@ function lastAt(tick) {
 
 function seek(t, loc = true, preservePlay = true) {
   if (!studio.model) return;
-  const was = preservePlay && (studio.playing || studio.waiting);
+  const was = preservePlay && (studio.playing || studio.waiting || studio.awaitingAudio);
   if (was) pause();
   studio.clock = clamp(t, 0, studio.duration);
   studio.started = studio.clock > 0;
   studio.waiting = false;
-  const n = studio.events[Math.max(0, lastAt(studio.clock * 20))];
+  const n = studio.events[Math.max(0, lastAt(studio.clock * studio.tps))];
   if (loc && n && !studio.simple && n.cell) {
     if (studio.linked) projectView();
     centerOn(n.cell, false);
@@ -165,9 +223,9 @@ function seek(t, loc = true, preservePlay = true) {
 
 function skip(dir) {
   if (!studio.events.length) return;
-  const i = dir < 0 ? lastAt(studio.clock * 20 - 0.02) : lastAt(studio.clock * 20 + 0.02) + 1;
+  const i = dir < 0 ? lastAt(studio.clock * studio.tps - 0.02) : lastAt(studio.clock * studio.tps + 0.02) + 1;
   const n = studio.events[clamp(i, 0, studio.events.length - 1)];
-  seek(n.t / 20, !studio.simple, true);
+  seek(n.t / studio.tps, !studio.simple, true);
   if (!studio.playing && !studio.waiting) {
     for (const g of studio.groups.get(n.t) || [n]) ding(g);
   }
@@ -203,7 +261,7 @@ export function bindPlayback() {
     $('loop').classList.toggle('on', studio.loop);
   });
   $('speed').onchange = (e) => {
-    const was = studio.playing || studio.waiting;
+    const was = studio.playing || studio.waiting || studio.awaitingAudio;
     pause();
     studio.speed = parseFloat(e.target.value) || 1;
     if (was) play();

@@ -7,11 +7,25 @@ const revisions = new WeakMap();
 const demoName = '红石序曲.mid';
 export const demo = new File([], demoName);
 
+export const PACK_FILENAME = 'musicboxmc-piano-pack-1.20.4.zip';
 export const decode = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-export const assetUrl = (bytes, type) => URL.createObjectURL(new Blob([bytes], { type }));
-const workerUrl = payload.worker ? assetUrl(decode(payload.worker), 'text/javascript') : './generator.js';
-export const simUrl = payload.signal ? assetUrl(decode(payload.signal), 'text/javascript') : './signal.js';
-export const packUrl = payload.pack ? assetUrl(decode(payload.pack), 'application/zip') : './piano.zip';
+const assetUrl = (bytes, type) => URL.createObjectURL(new Blob([bytes], { type }));
+let cachedWorkerUrl = null;
+let cachedSimUrl = null;
+
+function getWorkerUrl() {
+  if (!cachedWorkerUrl) {
+    cachedWorkerUrl = payload.worker ? assetUrl(decode(payload.worker), 'text/javascript') : './generator.js';
+  }
+  return cachedWorkerUrl;
+}
+
+export function getSimUrl() {
+  if (!cachedSimUrl) {
+    cachedSimUrl = payload.signal ? assetUrl(decode(payload.signal), 'text/javascript') : './signal.js';
+  }
+  return cachedSimUrl;
+}
 
 async function snapshot(file) {
   if (file === demo) {
@@ -71,8 +85,15 @@ export function projectSource(name, encoded) {
   return file;
 }
 
+async function cachedSource(file) {
+  if (!revisions.has(file)) return source(file);
+  return revisions.get(file);
+}
+
 export async function readMidiBytes(file) {
-  const current = await source(file);
+  // Use the initial in-memory MIDI snapshot so .musicbox project rescue works even
+  // if the original MIDI file on disk was moved, deleted, or modified after import.
+  const current = await cachedSource(file);
   const bytes = await current.file.arrayBuffer();
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -83,7 +104,7 @@ export async function readMidiBytes(file) {
 }
 
 export class GenerationJob {
-  #worker = new Worker(workerUrl);
+  #worker = new Worker(getWorkerUrl());
   #closed = false;
   #source;
   constructor() {

@@ -1,5 +1,6 @@
 // Pure geometry and timing helpers for dragging selected note groups across time and lanes.
 import { gridTick, moveNotes } from './edits.js';
+import { tickLabel } from './session.js';
 
 /**
  * Deduplicate physical rows into logical lanes sorted from top (lowest Z) to bottom (highest Z).
@@ -248,7 +249,7 @@ export function computeGroupDragTarget({
   }
 }
 
-export function formatDragTip(target, plan, planBad, count) {
+export function formatDragTip(target, plan, planBad, count, tps = 20) {
   const mode = target.copy ? '复制' : '移动';
   if (planBad || !target.valid) return '冲突 · ' + (planBad || target.bad);
   if (target.noop) {
@@ -257,8 +258,7 @@ export function formatDragTip(target, plan, planBad, count) {
   }
   const parts = [mode + ' ' + count + ' 音'];
   if (target.dt !== 0) {
-    const sec = (Math.abs(target.dt) / 20).toFixed(1);
-    parts.push((target.dt > 0 ? '+' : '−') + sec + ' 秒');
+    parts.push((target.dt > 0 ? '+' : '−') + tickLabel(Math.abs(target.dt), tps));
   } else {
     parts.push('时间不变');
   }

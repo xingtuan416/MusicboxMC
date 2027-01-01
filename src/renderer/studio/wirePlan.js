@@ -11,7 +11,7 @@ const DIRS = [
 const OPP = { north: 'south', south: 'north', east: 'west', west: 'east' };
 const MAX_WIRE_CELLS = 4096;
 
-export function xzKey(x, z) {
+function xzKey(x, z) {
   return x + ',' + z;
 }
 
@@ -456,4 +456,48 @@ export function planCustomWire(rawPath, env, opts = {}) {
     powered: Boolean(srcInfo),
     source,
   };
+}
+
+/** Find the custom drawn wire that owns grid column (x, z), or null for auto-generated circuit blocks. */
+export function customWireAt(x, z, wires) {
+  if (!wires?.length) return null;
+  for (const w of wires) {
+    if (w.cells?.some((c) => c.x === x && c.z === z)) return w;
+  }
+  return null;
+}
+
+/** A recorded source may be absent or unreachable after reflow. Check the actual path. */
+export function isCustomWirePowered(wire, powered) {
+  return Boolean(wire?.source && wire.cells.length && wire.cells.every((c) => powered.has(xzKey(c.x, c.z))));
+}
+
+/**
+ * Compute the full cascading impact of deleting one custom wire:
+ * any child custom wires tapping it (transitively) and any notes placed on their branched lanes.
+ */
+export function analyzeWireDeletion(wireId, wires = [], events = [], wireParents = null) {
+  const target = wires.find((w) => w.id === wireId) || null;
+  if (!target) return null;
+
+  const removedIds = new Set([wireId]);
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const w of wires) {
+      if (removedIds.has(w.id) || !w.source) continue;
+      const hostId = wireParents ? wireParents[w.id] : customWireAt(w.source.x, w.source.z, wires)?.id;
+      if (hostId != null && removedIds.has(hostId)) {
+        removedIds.add(w.id);
+        expanded = true;
+      }
+    }
+  }
+
+  const removedWires = wires.filter((w) => removedIds.has(w.id));
+  const dependentWires = removedWires.filter((w) => w.id !== wireId);
+  const removedLines = new Set(removedWires.filter((w) => w.lane).map((w) => w.lane.line));
+  const removedNotes = removedLines.size ? events.filter((n) => removedLines.has(n.line)) : [];
+
+  return { target, removedIds, removedWires, dependentWires, removedNotes };
 }

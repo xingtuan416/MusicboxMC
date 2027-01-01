@@ -33,12 +33,6 @@ export function hearingSpot(tracks: readonly TrackSkeleton[], preferredZ: number
   }
   if (!Number.isFinite(minZ)) return { playerZ: preferredZ ?? 0, hearingRadius: 0 };
   const playerZ = preferredZ ?? Math.round((minZ + maxZ) / 2);
-  let hearingRadius = 0;
-  for (const track of tracks) {
-    for (const placement of track.placements) {
-      if (placement.block !== NOTE_BLOCK) continue;
-      hearingRadius = Math.max(hearingRadius, Math.abs(placement.pos.z - playerZ));
-    }
-  }
+  const hearingRadius = Math.max(Math.abs(minZ - playerZ), Math.abs(maxZ - playerZ));
   return { playerZ, hearingRadius };
 }

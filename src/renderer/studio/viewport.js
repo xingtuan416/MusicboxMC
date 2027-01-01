@@ -1,6 +1,6 @@
-import { studio } from './session.js';
+import { studio, tickLabel } from './session.js';
 import { $, canvas, clamp, context, keyOf, on } from './ui.js';
-import { currentHeadCol, followFrame, headX } from './follow.js';
+import { currentHeadCol, followFrame, headX, setFollow } from './follow.js';
 import { updatePower } from './signals.js';
 import { attachPop, projectView, select } from './inspect.js';
 import { tile } from './blocks.js';
@@ -9,6 +9,8 @@ import { canDraw, clearInk, leavePen } from './pencil.js';
 import { drawInk, paintPlan } from './preview.js';
 import { drawDragOverlay, paintDragPlan } from './drag.js';
 import { drawWireOverlay, leaveWire } from './wire.js';
+import { customWireAt } from './wirePlan.js';
+import { wheelAction } from './studioLogic.js';
 import { clearRuler, renderTime } from './timeline.js';
 import { pause, seek } from './playback.js';
 import { refreshLite } from './playerView.js';
@@ -65,6 +67,13 @@ function draw() {
   const focus = studio.selected?.col.note;
   const root = focus?.root;
   const center = focus && studio.model.lanes[focus.lane]?.[0];
+  const selectedCustomWire =
+    studio.selected && studio.mode === 'all'
+      ? customWireAt(studio.selected.col.x, studio.selected.col.z, studio.customWires)
+      : null;
+  const selectedWireCells = selectedCustomWire
+    ? new Set(selectedCustomWire.cells.map((c) => keyOf(c.x, c.z)))
+    : null;
   if (focus && studio.mode === 'all' && center != null) {
     g.fillStyle = '#29735412';
     g.fillRect(LEFT_AXIS_W, studio.oy + center * s, Math.max(0, studio.ox + (root + 1) * s - LEFT_AXIS_W), s);
@@ -119,6 +128,13 @@ function draw() {
     ) {
       g.fillStyle = '#29735414';
       g.fillRect(bx, by, s, s);
+    }
+    if (selectedWireCells?.has(keyOf(col.x, col.z))) {
+      g.fillStyle = '#b83c2a22';
+      g.fillRect(bx, by, s, s);
+      g.lineWidth = 1.6;
+      g.strokeStyle = '#b83c2a';
+      g.strokeRect(bx + 1, by + 1, Math.max(2, s - 2), Math.max(2, s - 2));
     }
     if (col === studio.selected?.col || col === studio.hover || (focus && col.note?.t === focus.t)) {
       g.lineWidth = col === studio.selected?.col ? 3 : 1.5;
@@ -303,11 +319,16 @@ function setMode(m) {
 }
 
 const toolHints = {
-  select: '拖动空白框选　双击调音　右键菜单',
-  pencil: '点击添加　Alt 插入时间',
-  wire: '拖动绘制红石线　从启动端扩出新主线　Esc 取消',
-  eraser: '拖动擦除　松手生效　Esc 取消',
-  marquee: '拖动框选　Shift 加选　右键编辑',
+  select: '选中音符可拖动（Alt 复制 / Shift 锁轴）　双击或右键调音　拖动空白框选',
+  pencil: () =>
+    '点击添加　续写间隔 ' +
+    studio.spacing +
+    ' 档（' +
+    tickLabel(studio.spacing * 2) +
+    '）　1–4 改间隔　Alt 插入时间',
+  wire: '从金块或亮起红石线起笔拖动　自动补中继器　Esc 取消',
+  eraser: '拖动擦除音符盒　松手生效　Esc 取消',
+  marquee: '拖动框选　Shift 加选　拖动选区可移动　右键编辑',
   pan: '拖动平移　滚轮缩放',
 };
 
@@ -324,7 +345,8 @@ function updateCanvasCursor() {
           : studio.marquee
             ? 'marquee'
             : 'select';
-  if ($('toolHint').textContent !== toolHints[active]) $('toolHint').textContent = toolHints[active];
+  const hint = typeof toolHints[active] === 'function' ? toolHints[active]() : toolHints[active];
+  if ($('toolHint').textContent !== hint) $('toolHint').textContent = hint;
   canvas.classList.toggle('eraser', active === 'eraser');
   canvas.classList.toggle('pencil', active === 'pencil');
   canvas.classList.toggle('wire', active === 'wire');
@@ -413,7 +435,14 @@ export function bindViewport() {
   canvas.onwheel = (e) => {
     e.preventDefault();
     if (studio.drag || studio.boxDrag) return;
-    zoom(studio.scale * (e.deltaY > 0 ? 0.82 : 1.22), e.offsetX, e.offsetY);
+    const action = wheelAction(e, studio.scale, studio.H);
+    if (action.kind === 'pan') {
+      if (studio.playing && studio.follow) setFollow(false);
+      studio.ox -= action.dx;
+      request();
+    } else if (action.kind === 'zoom') {
+      zoom(action.nextScale, e.offsetX, e.offsetY);
+    }
   };
   on('start', () => {
     const p = studio.model?.button;
@@ -423,7 +452,6 @@ export function bindViewport() {
       locate(topOf(p.x, p.z));
     }
   });
-  on('jumpStart', () => $('start').click());
   window.addEventListener('resize', () => {
     request();
     renderTime();

@@ -6,16 +6,69 @@ import { baseNoteData } from './history.js';
 import { repeaterList } from './repeaters.js';
 import { $, on, toast } from './ui.js';
 import { pause } from './playback.js';
+import { refreshExportControls } from './files.js';
 
 let saved = null;
 
+function normalizedSettings(cfg) {
+  const out = {};
+  for (const key of Object.keys(cfg).sort()) {
+    const val = cfg[key];
+    if (val === undefined) continue;
+    if (key === 'custom' && val && typeof val === 'object') {
+      const custom = {};
+      for (const k of Object.keys(val).sort((a, b) => Number(a) - Number(b))) custom[k] = val[k];
+      out[key] = custom;
+    } else if (key === 'excludeTracks' && Array.isArray(val)) {
+      out[key] = [...val].sort((a, b) => a - b);
+    } else {
+      out[key] = val;
+    }
+  }
+  return JSON.stringify(out);
+}
+
+// MIDI projects reopen in the selected layout's native block order, which
+// can differ from the stable note IDs used by the current undo history.
+function projectNote(n) {
+  const note = baseNoteData(n);
+  note.uid = n.sourceUid ?? n.uid;
+  return note;
+}
+
+function scoreSnapshot() {
+  if (!studio.sketch && !studio.edit.size) return null;
+  const rows = studio.events
+    .map((n) => {
+      const b = projectNote(n);
+      return [b.uid, b.line, b.tick, b.key, b.n];
+    })
+    .sort((a, b) => a[0] - b[0]);
+  return JSON.stringify(rows);
+}
+
+function repeatersSnapshot() {
+  const list = repeaterList().sort((a, b) => a.x - b.x || a.y - b.y || a.z - b.z);
+  return JSON.stringify(list);
+}
+
+function wiresSnapshot() {
+  const list = [...(studio.customWires || [])].sort((a, b) => a.id - b.id);
+  return JSON.stringify(list);
+}
+
 function checkpoint() {
+  const hasScore = studio.sketch || studio.edit.size > 0;
   return {
-    file: studio.file,
-    settings: JSON.stringify(studio.model.cfg),
-    op: studio.past.at(-1),
-    repeaters: JSON.stringify(repeaterList()),
-    wires: JSON.stringify(studio.customWires || []),
+    docId: studio.docId,
+    name: studio.file?.name || '',
+    settings: normalizedSettings(studio.model.cfg),
+    spacing: studio.spacing,
+    bpm: studio.model.info?.baseBpm ?? 120,
+    lanes: hasScore ? JSON.stringify((studio.laneNames || []).map((s) => s.slice(0, 240))) : null,
+    score: scoreSnapshot(),
+    repeaters: repeatersSnapshot(),
+    wires: wiresSnapshot(),
   };
 }
 
@@ -25,12 +78,17 @@ export function markSaved() {
 
 export function unsaved() {
   if (!studio.model) return false;
-  if (!saved || saved.file !== studio.file)
+  if (!saved || saved.docId !== studio.docId) {
     return studio.edit.size > 0 || studio.repeaterEdits.size > 0 || (studio.customWires?.length || 0) > 0;
+  }
   const now = checkpoint();
   return (
-    saved.op !== now.op ||
+    saved.name !== now.name ||
     saved.settings !== now.settings ||
+    saved.spacing !== now.spacing ||
+    saved.bpm !== now.bpm ||
+    saved.lanes !== now.lanes ||
+    saved.score !== now.score ||
     saved.repeaters !== now.repeaters ||
     saved.wires !== now.wires
   );
@@ -39,6 +97,7 @@ export function unsaved() {
 async function saveProject() {
   if (!studio.model || studio.pending || studio.saving || studio.reflow) return;
   studio.saving = true;
+  refreshExportControls();
   pause();
   $('saveProject').disabled = true;
   try {
@@ -54,7 +113,7 @@ async function saveProject() {
       bpm: studio.model.info.baseBpm,
       spacing: studio.spacing,
       lanes: studio.laneNames,
-      score: studio.sketch || studio.edit.size ? studio.events.map(baseNoteData) : null,
+      score: studio.sketch || studio.edit.size ? studio.events.map(projectNote) : null,
       repeaters: repeaters.length ? repeaters : undefined,
       wires,
     });
@@ -69,19 +128,31 @@ async function saveProject() {
     toast(readable(e));
   } finally {
     studio.saving = false;
+    refreshExportControls();
     $('saveProject').disabled = false;
   }
 }
 
 export function bindDocuments() {
   on('saveProject', saveProject);
-  on('openProject', () => $('file').click());
   on('saveQuickProject', saveProject);
   window.addEventListener('keydown', (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 's' || !studio.model) return;
     e.preventDefault();
     if (!e.repeat && !document.querySelector('dialog[open]')) void saveProject();
   });
+  if (desktop?.onCloseRequest) {
+    // Desktop handles window closing through one main-process dialog so we never prompt twice.
+    desktop.onCloseRequest(() => {
+      desktop.replyClose(unsaved() ? 'ask' : 'close');
+    });
+  } else {
+    window.addEventListener('beforeunload', (e) => {
+      if (!unsaved()) return;
+      e.preventDefault();
+      e.returnValue = '';
+    });
+  }
 }
 
 function sourceNotes(model) {
@@ -124,7 +195,7 @@ export async function readDocument(job, projectFile, receive, fail) {
         }
         state = { originals, positions, lanes };
         if (source && source !== model) {
-          for (const k of ['sources', 'voices', 'pack', 'dropped', 'outside', 'routing'])
+          for (const k of ['sources', 'voices', 'pack', 'dropped', 'outside', 'routing', 'laneSources'])
             model[k] = source[k];
           model.reports = model.reports
             .filter((r) => !/RANGE|DRUM|INSTRUMENT/.test(r.code))

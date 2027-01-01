@@ -20,7 +20,10 @@ function buildJourney() {
     add(t, xs[Math.floor(xs.length / 2)] + 0.5);
   }
   const last = studio.journey.at(-1);
-  add(studio.duration * 20, last[1] + Math.max(1, Math.min(3, (studio.duration * 20 - last[0]) / 8)));
+  add(
+    studio.duration * studio.tps,
+    last[1] + Math.max(1, Math.min(3, (studio.duration * studio.tps - last[0]) / 8)),
+  );
 }
 
 function projectAxis(value, axis) {
@@ -41,7 +44,7 @@ function projectAxis(value, axis) {
 }
 
 function currentHeadCol() {
-  return studio.journey.length ? projectAxis(studio.clock * 20, 0) : null;
+  return studio.journey.length ? projectAxis(studio.clock * studio.tps, 0) : null;
 }
 
 function headX() {
@@ -63,7 +66,7 @@ function viewClock() {
 function followFrame() {
   if (studio.playing) {
     const now = viewClock();
-    if (studio.simDone || studio.simError || Math.floor(now * 20) <= studio.ready) studio.clock = now;
+    if (studio.simDone || studio.simError || Math.floor(now * studio.tps) <= studio.ready) studio.clock = now;
     if (studio.follow && studio.journey.length && !studio.drag && !studio.boxDrag && !studio.scrubbing) {
       studio.ox = LEFT_AXIS_W + (studio.W - LEFT_AXIS_W) * 0.36 - currentHeadCol() * studio.scale;
     }
